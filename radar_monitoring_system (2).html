@@ -1,0 +1,2406 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Radar Monitoring System</title>
+    <!-- App Icons for Windows, Android & iOS (cache-busted) -->
+    <link rel="icon" type="image/png" sizes="512x512" href="icon.png?v=2">
+    <link rel="shortcut icon" type="image/png" href="icon.png?v=2">
+    <link rel="apple-touch-icon" sizes="512x512" href="icon.png?v=2">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="Radar Monitor">
+    <meta name="theme-color" content="#060913">
+    <script>
+        // Dynamic PWA Web App Manifest so Windows, Android & Edge read icon.png
+        (function () {
+            try {
+                const iconUrl = new URL('icon.png?v=2', window.location.href).href;
+                const manifest = {
+                    name: 'Radar Monitoring System',
+                    short_name: 'Radar Monitor',
+                    start_url: window.location.href,
+                    display: 'standalone',
+                    background_color: '#060913',
+                    theme_color: '#060913',
+                    icons: [
+                        { src: iconUrl, sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
+                        { src: iconUrl, sizes: '512x512', type: 'image/png', purpose: 'any maskable' }
+                    ]
+                };
+                const blob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
+                const link = document.createElement('link');
+                link.rel = 'manifest';
+                link.href = URL.createObjectURL(blob);
+                document.head.appendChild(link);
+            } catch (e) {}
+        })();
+    </script>
+    <!-- Inter & JetBrains Mono Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+                    }
+                }
+            }
+        }
+    </script>
+    <!-- MQTT.js over CDN for WebSocket MQTT -->
+    <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+    <!-- jsPDF & AutoTable for PDF Report Export -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+
+    <!-- Custom Base & Fallback Styles (ensures modern dark UI & animations work everywhere) -->
+    <style>
+        :root {
+            --bg-primary: #060913;
+            --bg-card: rgba(15, 23, 42, 0.82);
+            --bg-input: rgba(2, 6, 23, 0.88);
+            --border-subtle: rgba(148, 163, 184, 0.16);
+            --text-primary: #f1f5f9;
+            --text-muted: #94a3b8;
+            --accent: #10b981;
+            --accent-glow: rgba(16, 185, 129, 0.25);
+        }
+
+        * { box-sizing: border-box; }
+
+        body {
+            margin: 0;
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            background-color: var(--bg-primary);
+            color: var(--text-primary);
+            min-height: 100vh;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        /* Ambient background radial glow */
+        .ambient-glow {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 0;
+            background:
+                radial-gradient(circle at 15% 10%, var(--accent-glow), transparent 40%),
+                radial-gradient(circle at 85% 80%, rgba(56, 189, 248, 0.12), transparent 45%);
+            transition: background 0.5s ease;
+        }
+
+        .theme-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-subtle);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            box-shadow: 0 12px 32px -8px rgba(0, 0, 0, 0.45);
+        }
+
+        .theme-input {
+            background: var(--bg-input);
+            border: 1px solid var(--border-subtle);
+            color: inherit;
+        }
+        .theme-input:focus {
+            outline: none;
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px var(--accent-glow);
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.25); border-radius: 9999px; }
+        ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.45); }
+
+        @keyframes alertPulse {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.55); }
+            50% { box-shadow: 0 0 28px 6px rgba(239, 68, 68, 0.35); }
+        }
+        .alert-pulse-active { animation: alertPulse 1.3s ease-in-out infinite; }
+
+        @keyframes radarSweep {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        .radar-sweep-spin { animation: radarSweep 3.2s linear infinite; }
+
+        @keyframes floatSlow {
+            0%, 100% { transform: translateY(0px) rotate(0deg); }
+            50% { transform: translateY(-18px) rotate(5deg); }
+        }
+        @keyframes floatReverse {
+            0%, 100% { transform: translateY(0px) rotate(0deg); }
+            50% { transform: translateY(16px) rotate(-5deg); }
+        }
+        @keyframes twinkle {
+            0%, 100% { opacity: 0.22; transform: scale(0.92); }
+            50% { opacity: 0.78; transform: scale(1.1); }
+        }
+        @keyframes spinSlow {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+        @keyframes driftHorizontal {
+            0%, 100% { transform: translateX(0px); }
+            50% { transform: translateX(18px); }
+        }
+        .doodle-float { animation: floatSlow 6s ease-in-out infinite; }
+        .doodle-float-rev { animation: floatReverse 7s ease-in-out infinite; }
+        .doodle-twinkle { animation: twinkle 3.2s ease-in-out infinite; }
+        .doodle-spin-slow { animation: spinSlow 24s linear infinite; }
+        .doodle-drift { animation: driftHorizontal 8s ease-in-out infinite; }
+
+        @keyframes neonPulse {
+            0%, 100% { filter: drop-shadow(0 0 6px rgba(236, 72, 153, 0.7)); }
+            50% { filter: drop-shadow(0 0 14px rgba(34, 211, 238, 0.9)); }
+        }
+        @keyframes bubbleRise {
+            0%, 100% { transform: translateY(0px) scale(1); opacity: 0.7; }
+            50% { transform: translateY(-18px) scale(1.08); opacity: 0.95; }
+        }
+        .doodle-neon { animation: neonPulse 3.5s ease-in-out infinite; }
+        .doodle-bubble { animation: bubbleRise 5s ease-in-out infinite; }
+
+        @keyframes swayGentle {
+            0%, 100% { transform: rotate(-1.5deg) translateY(0px); }
+            50% { transform: rotate(1.5deg) translateY(-3px); }
+        }
+        @keyframes chugEngine {
+            0%, 100% { transform: translate(0px, 0px); }
+            25% { transform: translate(-2px, -2px); }
+            50% { transform: translate(-4px, 0px); }
+            75% { transform: translate(-2px, -1.5px); }
+        }
+        @keyframes trafficFlow {
+            0% { stroke-dashoffset: 120; }
+            100% { stroke-dashoffset: 0; }
+        }
+        @keyframes gridPulse {
+            0%, 100% { opacity: 0.35; }
+            50% { opacity: 0.85; }
+        }
+        @keyframes smokeRise {
+            0% { transform: translateY(0px) scale(0.8); opacity: 0.75; }
+            100% { transform: translateY(-22px) scale(1.5); opacity: 0; }
+        }
+        .doodle-sway { transform-origin: bottom center; animation: swayGentle 5.5s ease-in-out infinite; }
+        .doodle-chug { animation: chugEngine 1.4s ease-in-out infinite; }
+        .doodle-traffic { stroke-dasharray: 28 16; animation: trafficFlow 1.8s linear infinite; }
+        .doodle-grid-pulse { animation: gridPulse 3.5s ease-in-out infinite; }
+        .doodle-smoke { animation: smokeRise 3s ease-out infinite; }
+
+        /* Rich Pro Theme Card & Atmosphere Overrides */
+        body.pro-cyberpunk {
+            background: linear-gradient(160deg, #0d0221 0%, #1d063b 48%, #0c0424 100%) !important;
+        }
+        body.pro-cyberpunk .theme-card {
+            background: linear-gradient(135deg, rgba(28, 8, 62, 0.84), rgba(14, 6, 38, 0.9));
+            border: 1.5px solid rgba(236, 72, 153, 0.55);
+            box-shadow: 0 0 22px rgba(236, 72, 153, 0.22), inset 0 0 14px rgba(34, 211, 238, 0.14);
+        }
+
+        body.pro-nature {
+            background: linear-gradient(180deg, #2d543a 0%, #1e3d28 55%, #13281a 100%) !important;
+        }
+        body.pro-nature .theme-card {
+            background: linear-gradient(160deg, rgba(24, 54, 34, 0.84), rgba(16, 38, 24, 0.9));
+            border: 1.5px solid rgba(134, 239, 172, 0.35);
+            box-shadow: 0 12px 28px rgba(6, 20, 10, 0.45), inset 0 1px 0 rgba(187, 247, 208, 0.15);
+        }
+
+        body.pro-rural {
+            background: linear-gradient(180deg, #df7244 0%, #eca25a 46%, #c65d32 100%) !important;
+        }
+        body.pro-rural .theme-card {
+            background: linear-gradient(160deg, rgba(64, 30, 14, 0.84), rgba(46, 21, 10, 0.9));
+            border: 1.5px solid rgba(253, 186, 116, 0.42);
+            box-shadow: 0 12px 28px rgba(45, 16, 4, 0.45);
+        }
+
+        body.pro-urban {
+            background: linear-gradient(180deg, #28303d 0%, #191f28 55%, #10141b 100%) !important;
+        }
+        body.pro-urban .theme-card {
+            background: linear-gradient(160deg, rgba(32, 39, 51, 0.88), rgba(18, 23, 31, 0.92));
+            border: 1.5px solid rgba(250, 204, 21, 0.38);
+            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(250, 204, 21, 0.12);
+        }
+
+        body.pro-happy {
+            background: linear-gradient(160deg, #fef08a 0%, #bae6fd 48%, #fbcfe8 100%) !important;
+        }
+        body.pro-happy .theme-card {
+            background: rgba(255, 255, 255, 0.86);
+            border: 2px solid #334155;
+            box-shadow: 4px 4px 0px rgba(51, 65, 85, 0.22);
+        }
+
+        /* Prevent injected host badges (e.g. Netlify Drop) from blocking bottom nav taps on Android */
+        iframe[src*="netlify"],
+        div[id*="netlify"],
+        div[class*="netlify"],
+        a[href*="netlify.com"][style*="fixed"] {
+            display: none !important;
+            pointer-events: none !important;
+        }
+    </style>
+</head>
+<body id="appBody" class="min-h-screen flex flex-col relative overflow-x-hidden transition-colors duration-500">
+
+    <!-- Ambient Glow & Animated Pro Doodle Background Layer -->
+    <div id="ambientGlow" class="ambient-glow"></div>
+    <div id="themeBgLayer" class="fixed inset-0 pointer-events-none z-0 overflow-hidden transition-opacity duration-500 opacity-0"></div>
+
+    <!-- Top Header Bar -->
+    <header id="appHeader" class="sticky top-0 z-30 border-b border-white/10 bg-slate-950/75 backdrop-blur-xl transition-colors duration-300">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+            <!-- Brand -->
+            <div class="flex items-center gap-3">
+                <div class="relative w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500/25 to-cyan-500/20 border border-emerald-400/35 flex items-center justify-center text-emerald-400 shadow-inner">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <circle cx="12" cy="12" r="3" />
+                        <circle cx="12" cy="12" r="7" stroke-dasharray="3 2" />
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 12l5-5" />
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="text-base sm:text-lg font-bold tracking-tight leading-tight">Radar Monitoring System</h1>
+                    <p class="text-[11px] opacity-65 font-medium">ESP32 Ultrasonic Security • MQTTX Live</p>
+                </div>
+            </div>
+
+            <!-- Right Status & Quick Toggles -->
+            <div class="flex items-center gap-2 sm:gap-2.5 flex-wrap">
+                <div id="statusBadge" class="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-900/90 border border-white/10 text-slate-300">
+                    <span id="statusDot" class="w-2 h-2 rounded-full bg-slate-500"></span>
+                    <span id="statusText">Disconnected</span>
+                </div>
+
+                <button id="soundToggleBtn" type="button" onclick="toggleSound()" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/25 transition cursor-pointer">
+                    <svg id="soundIconOn" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
+                    </svg>
+                    <svg id="soundIconOff" class="w-4 h-4 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2" />
+                    </svg>
+                    <span id="soundLabel">Sound: ON</span>
+                </button>
+
+                <button id="notifBtn" type="button" onclick="requestNotificationPermission()" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-800/80 border border-white/10 text-slate-200 hover:bg-slate-700/80 transition cursor-pointer">
+                    <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+                    </svg>
+                    <span id="notifLabel">Enable Alerts</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Live Intrusion Alert Banner -->
+    <div id="intrusionBanner" class="hidden max-w-7xl w-full mx-auto px-4 sm:px-6 mt-4 relative z-20">
+        <div class="bg-gradient-to-r from-red-950/95 via-rose-950/95 to-red-900/90 border border-red-500/70 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 alert-pulse-active">
+            <div class="flex items-center gap-3.5">
+                <div class="w-11 h-11 rounded-xl bg-red-500/25 border border-red-400/50 flex items-center justify-center text-red-300 shrink-0">
+                    <svg class="w-6 h-6 animate-pulse" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                    </svg>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <span class="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md bg-red-500 text-white">Intrusion Detected</span>
+                        <span id="bannerTime" class="text-xs text-red-200/80 font-mono"></span>
+                    </div>
+                    <p id="bannerMessage" class="text-sm sm:text-base font-semibold text-white mt-1 break-all"></p>
+                </div>
+            </div>
+            <button type="button" onclick="dismissBanner()" class="px-3.5 py-1.5 rounded-xl bg-red-800/80 hover:bg-red-700 text-red-100 text-xs font-semibold border border-red-500/40 transition self-end sm:self-center cursor-pointer">
+                Dismiss
+            </button>
+        </div>
+    </div>
+
+    <!-- Main 3-Section Content Area -->
+    <div class="flex-1 pb-36 relative z-10">
+
+        <!-- SECTION 1 (MIDDLE): HOME DASHBOARD -->
+        <main id="section-home" class="max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 space-y-5">
+
+            <!-- Top Mini Telemetry Strip -->
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div class="theme-card rounded-2xl p-3.5 flex items-center gap-3">
+                    <div class="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
+                        <svg id="radarSpinIcon" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <circle cx="12" cy="12" r="9" class="opacity-30"/>
+                            <path stroke-linecap="round" d="M12 12l5-5" />
+                        </svg>
+                    </div>
+                    <div class="min-w-0">
+                        <p class="text-[10px] uppercase tracking-wider opacity-60 font-semibold">Radar State</p>
+                        <p id="statRadarState" class="text-sm font-bold text-emerald-400 truncate">STANDBY</p>
+                    </div>
+                </div>
+                <div class="theme-card rounded-2xl p-3.5 flex items-center gap-3">
+                    <div class="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-sky-400 shrink-0 font-mono text-xs font-bold">CM</div>
+                    <div class="min-w-0">
+                        <p class="text-[10px] uppercase tracking-wider opacity-60 font-semibold">Last Distance</p>
+                        <p id="statLastDist" class="text-sm font-bold font-mono truncate">-- cm</p>
+                    </div>
+                </div>
+                <div class="theme-card rounded-2xl p-3.5 flex items-center gap-3">
+                    <div class="w-9 h-9 rounded-xl bg-violet-500/15 border border-violet-500/30 flex items-center justify-center text-violet-400 shrink-0 font-mono text-xs font-bold">DEG</div>
+                    <div class="min-w-0">
+                        <p class="text-[10px] uppercase tracking-wider opacity-60 font-semibold">Last Angle</p>
+                        <p id="statLastAngle" class="text-sm font-bold font-mono truncate">-- °</p>
+                    </div>
+                </div>
+                <div class="theme-card rounded-2xl p-3.5 flex items-center gap-3">
+                    <div class="w-9 h-9 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400 shrink-0 font-mono text-xs font-bold">!</div>
+                    <div class="min-w-0">
+                        <p class="text-[10px] uppercase tracking-wider opacity-60 font-semibold">Alerts Today</p>
+                        <p id="statAlertCount" class="text-sm font-bold font-mono truncate">0</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Main Grid: Controls Left, Message Feed Right -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                <!-- Left Column: Connection & Publish Panels -->
+                <div class="lg:col-span-4 flex flex-col gap-5">
+
+                    <!-- 1. Connection Panel -->
+                    <section class="theme-card rounded-2xl p-5">
+                        <div class="flex items-center justify-between mb-4">
+                            <h2 class="text-xs font-bold uppercase tracking-wider opacity-90 flex items-center gap-2">
+                                <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                                Connection
+                            </h2>
+                            <span class="px-2 py-0.5 rounded-md text-[10px] font-mono bg-white/5 opacity-75">WSS</span>
+                        </div>
+
+                        <div class="space-y-3.5">
+                            <div>
+                                <label for="brokerUrl" class="block text-xs font-medium opacity-70 mb-1">Broker URL</label>
+                                <input id="brokerUrl" type="text" value="wss://broker.hivemq.com:8884/mqtt"
+                                    class="theme-input w-full rounded-xl px-3 py-2 text-xs sm:text-sm font-mono transition"
+                                    placeholder="wss://broker.hivemq.com:8884/mqtt">
+                            </div>
+
+                            <div>
+                                <label for="clientId" class="block text-xs font-medium opacity-70 mb-1">Client ID</label>
+                                <div class="flex gap-2">
+                                    <input id="clientId" type="text"
+                                        class="theme-input w-full rounded-xl px-3 py-2 text-xs sm:text-sm font-mono transition">
+                                    <button type="button" onclick="regenerateClientId()" title="Generate New Client ID"
+                                        class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-xs font-semibold transition shrink-0 cursor-pointer">
+                                        ↻
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div>
+                                <label for="subTopic" class="block text-xs font-medium opacity-70 mb-1">Subscribe Topic</label>
+                                <input id="subTopic" type="text" value="myhome/alarm/a7x9-k2m4-p8q1"
+                                    class="theme-input w-full rounded-xl px-3 py-2 text-xs sm:text-sm font-mono transition"
+                                    placeholder="myhome/alarm/a7x9-k2m4-p8q1">
+                            </div>
+
+                            <button id="connectBtn" type="button" onclick="toggleConnection()"
+                                class="w-full mt-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-bold text-sm shadow-lg shadow-emerald-950/50 transition flex items-center justify-center gap-2 cursor-pointer">
+                                <span>Connect to Broker</span>
+                            </button>
+                        </div>
+                    </section>
+
+                    <!-- 2. Publish Command Panel -->
+                    <section class="theme-card rounded-2xl p-5">
+                        <div class="flex items-center justify-between mb-4">
+                            <h2 class="text-xs font-bold uppercase tracking-wider opacity-90 flex items-center gap-2">
+                                <span class="w-2 h-2 rounded-full bg-sky-400"></span>
+                                Publish Command
+                            </h2>
+                            <span class="px-2 py-0.5 rounded-md text-[10px] font-mono bg-white/5 opacity-75">To ESP32</span>
+                        </div>
+
+                        <div class="space-y-3.5">
+                            <div>
+                                <label for="pubTopic" class="block text-xs font-medium opacity-70 mb-1">Publish Topic</label>
+                                <input id="pubTopic" type="text" value="esp32/radar/cmd"
+                                    class="theme-input w-full rounded-xl px-3 py-2 text-xs sm:text-sm font-mono transition"
+                                    placeholder="esp32/radar/cmd">
+                            </div>
+
+                            <div>
+                                <label for="pubPayload" class="block text-xs font-medium opacity-70 mb-1">Payload</label>
+                                <textarea id="pubPayload" rows="2"
+                                    class="theme-input w-full rounded-xl px-3 py-2 text-xs sm:text-sm font-mono transition resize-none"
+                                    placeholder="STATUS">STATUS</textarea>
+                            </div>
+
+                            <!-- Quick Command Chips -->
+                            <div class="grid grid-cols-4 gap-1.5">
+                                <button type="button" onclick="setQuickPayload('ON')" class="py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-500/40 text-xs font-mono font-bold text-emerald-300 transition cursor-pointer">ON</button>
+                                <button type="button" onclick="setQuickPayload('OFF')" class="py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 border border-rose-500/40 text-xs font-mono font-bold text-rose-300 transition cursor-pointer">OFF</button>
+                                <button type="button" onclick="setQuickPayload('STATUS')" class="py-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 border border-sky-500/40 text-xs font-mono font-bold text-sky-300 transition cursor-pointer">STATUS</button>
+                                <button type="button" onclick="setQuickPayload('TEST_ALERT')" class="py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/40 text-[11px] font-mono font-bold text-amber-300 transition cursor-pointer">TEST</button>
+                            </div>
+
+                            <button id="publishBtn" type="button" onclick="publishMessage()"
+                                class="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-500 hover:from-sky-400 hover:to-indigo-400 text-white font-bold text-sm shadow-lg shadow-sky-950/50 transition cursor-pointer">
+                                Publish Message
+                            </button>
+                        </div>
+                    </section>
+                </div>
+
+                <!-- Right Column: MQTTX Chat-Style Message Feed -->
+                <section class="theme-card lg:col-span-8 rounded-2xl flex flex-col min-h-[420px] lg:h-[calc(100vh-280px)]">
+                    <div class="px-5 py-3.5 border-b border-white/10 flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex items-center gap-2.5">
+                            <h2 class="text-xs font-bold uppercase tracking-wider opacity-90">Live Message Feed</h2>
+                            <span id="msgCounter" class="px-2.5 py-0.5 rounded-full text-xs font-mono font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">0</span>
+                        </div>
+                        <button type="button" onclick="clearFeed()"
+                            class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-xs font-semibold transition cursor-pointer">
+                            Clear Feed
+                        </button>
+                    </div>
+
+                    <div id="messageFeed" class="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3">
+                        <div id="emptyState" class="h-full flex flex-col items-center justify-center text-center py-12 opacity-60">
+                            <div class="w-14 h-14 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center mb-3">
+                                <svg class="w-7 h-7 opacity-70" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+                                </svg>
+                            </div>
+                            <p class="text-sm font-semibold">Waiting for ESP32 Telemetry</p>
+                            <p class="text-xs mt-1 max-w-xs opacity-80">Click <strong>Connect to Broker</strong> to receive live intrusion alerts and status updates.</p>
+                        </div>
+                    </div>
+                </section>
+            </div>
+        </main>
+
+        <!-- SECTION 2 (LEFT): SETTINGS & THEMES -->
+        <section id="section-settings" class="hidden max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                    <h2 class="text-xl font-bold tracking-tight">Settings &amp; Appearance</h2>
+                    <p class="text-xs opacity-65 mt-0.5">Choose your theme, animated doodle backgrounds, and alert preferences</p>
+                </div>
+                <span id="activeThemeBadge" class="px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 border border-emerald-500/30 text-emerald-300">
+                    Active: Primary Dark (Free)
+                </span>
+            </div>
+
+            <!-- 5 Basic Free Themes -->
+            <div class="theme-card rounded-2xl p-5">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                    <div>
+                        <h3 class="text-xs font-bold uppercase tracking-wider opacity-90">Basic Themes (Free)</h3>
+                        <p class="text-xs opacity-60 mt-0.5">Primary Dark is active by default on install</p>
+                    </div>
+                    <button type="button" onclick="selectTheme('emerald')" class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-xs font-semibold transition cursor-pointer">
+                        Reset to Primary Dark
+                    </button>
+                </div>
+                <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3" id="basicThemesGrid"></div>
+            </div>
+
+            <!-- 5 Pro Animated Doodle Themes -->
+            <div class="theme-card rounded-2xl p-5">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                    <div>
+                        <h3 class="text-xs font-bold uppercase tracking-wider opacity-90 flex items-center gap-2">
+                            <span>Illustrated Doodle Themes</span>
+                            <span id="proThemeTag" class="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase bg-amber-500/20 text-amber-300 border border-amber-500/40">Pro Locked</span>
+                        </h3>
+                        <p class="text-xs opacity-60 mt-0.5">Tap any theme below to preview how your Home Page looks in it</p>
+                    </div>
+                    <button id="unlockShortcutBtn" type="button" onclick="switchTab('account')" class="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-slate-950 font-bold text-xs transition cursor-pointer">
+                        Unlock via Subscription
+                    </button>
+                </div>
+                <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3" id="proThemesGrid"></div>
+
+                <!-- Home Page Preview in Selected Pro Theme -->
+                <div id="proThemePreviewContainer" class="hidden mt-4"></div>
+            </div>
+
+            <!-- Radar Preferences -->
+            <div class="theme-card rounded-2xl p-5 space-y-4">
+                <h3 class="text-xs font-bold uppercase tracking-wider opacity-90">Radar Preferences</h3>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <label class="flex items-center justify-between p-3.5 rounded-xl bg-black/25 border border-white/10 cursor-pointer">
+                        <div>
+                            <p class="text-sm font-semibold">Auto-Clear Alert Banner</p>
+                            <p class="text-xs opacity-60">Hide red banner after 15 seconds</p>
+                        </div>
+                        <input id="autoDismissToggle" type="checkbox" class="w-4 h-4 accent-emerald-500 rounded cursor-pointer">
+                    </label>
+                    <div class="flex flex-col justify-between gap-2.5 p-3.5 rounded-xl bg-black/25 border border-white/10">
+                        <div>
+                            <p class="text-sm font-semibold">Export Alert &amp; Message History</p>
+                            <p class="text-xs opacity-60">Includes date, time, room, distance &amp; angle</p>
+                        </div>
+                        <div class="flex flex-wrap gap-1.5">
+                            <button type="button" onclick="exportLogs('csv')" class="px-2.5 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/35 text-emerald-300 text-[11px] font-bold transition cursor-pointer">CSV</button>
+                            <button type="button" onclick="exportLogs('pdf')" class="px-2.5 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/35 text-rose-300 text-[11px] font-bold transition cursor-pointer">PDF</button>
+                            <button type="button" onclick="exportLogs('txt')" class="px-2.5 py-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/35 text-sky-300 text-[11px] font-bold transition cursor-pointer">TXT</button>
+                            <button type="button" onclick="exportLogs('html')" class="px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/35 text-amber-300 text-[11px] font-bold transition cursor-pointer">HTML</button>
+                            <button type="button" onclick="exportLogs('json')" class="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-[11px] font-bold transition cursor-pointer">JSON</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- SECTION 3 (RIGHT): ACCOUNT, GOOGLE LOGIN, SUBSCRIPTION & TERMS -->
+        <section id="section-account" class="hidden max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+            <div>
+                <h2 class="text-xl font-bold tracking-tight">Account &amp; Subscription</h2>
+                <p class="text-xs opacity-65 mt-0.5">Manage your Radar ID, Google sign-in, Pro themes, and legal info</p>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+                <!-- Account Profile Card -->
+                <div class="theme-card rounded-2xl p-5 flex flex-col justify-between gap-4">
+                    <div class="space-y-4">
+                        <div class="flex items-center gap-3.5">
+                            <button type="button" onclick="openPhotoModal()" title="Change Profile Photo (Free)"
+                                class="relative w-14 h-14 rounded-2xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-sky-300 font-bold text-xl overflow-hidden shrink-0 group cursor-pointer">
+                                <span id="accountAvatar">G</span>
+                                <img id="accountAvatarImg" src="" alt="Profile" class="hidden w-full h-full object-cover">
+                                <span class="absolute bottom-0 inset-x-0 bg-black/65 py-0.5 flex items-center justify-center opacity-90 group-hover:opacity-100 transition">
+                                    <svg class="w-3.5 h-3.5 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+                                        <circle cx="12" cy="13" r="3" />
+                                    </svg>
+                                </span>
+                            </button>
+                            <div class="min-w-0 flex-1">
+                                <p id="accountName" class="text-base font-bold truncate">Guest Operator</p>
+                                <p id="accountEmail" class="text-xs opacity-65 truncate">Not signed in with Google</p>
+                                <button type="button" onclick="openPhotoModal()" class="mt-1 text-[11px] font-semibold text-emerald-400 hover:text-emerald-300 transition cursor-pointer">
+                                    + Add / Change Photo (Free)
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="p-3 rounded-xl bg-black/25 border border-white/10 flex items-center justify-between">
+                            <div>
+                                <p class="text-[10px] uppercase tracking-wider opacity-60 font-semibold">Account ID</p>
+                                <p id="accountIdDisplay" class="text-xs font-mono font-semibold mt-0.5">RDR-8842-GUEST</p>
+                            </div>
+                            <button type="button" onclick="copyAccountId()" class="px-3 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-xs font-semibold transition cursor-pointer">Copy</button>
+                        </div>
+
+                        <div class="p-3 rounded-xl bg-black/25 border border-white/10 flex items-center justify-between">
+                            <div>
+                                <p class="text-[10px] uppercase tracking-wider opacity-60 font-semibold">Paired Hardware</p>
+                                <p class="text-xs font-mono mt-0.5">alarm-esp32-01 (HC-SR04 + SG90)</p>
+                            </div>
+                            <span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">Linked</span>
+                        </div>
+                    </div>
+
+                    <div class="pt-2">
+                        <button id="googleSignInBtn" type="button" onclick="openGoogleModal()"
+                            class="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-100 text-slate-900 font-bold text-sm shadow transition flex items-center justify-center gap-2.5 cursor-pointer">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24">
+                                <path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.6l3.1-3.1C17.3 1.7 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.8C6.2 7.2 8.9 5 12 5z"/>
+                                <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.7z"/>
+                                <path fill="#FBBC05" d="M5.3 14.8c-.2-.8-.4-1.6-.4-2.5s.2-1.7.4-2.5L1.6 7C.6 9 0 11.2 0 13.5s.6 4.5 1.6 6.5l3.7-2.9z"/>
+                                <path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5l-3.7 2.9C3.5 21.4 7.4 24 12 24z"/>
+                            </svg>
+                            <span>Continue with Google</span>
+                        </button>
+                        <button id="googleSignOutBtn" type="button" onclick="signOutGoogle()" class="hidden w-full py-2.5 px-4 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-xs font-semibold transition cursor-pointer">
+                            Sign Out of Google Account
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Subscription Plan Card -->
+                <div class="theme-card rounded-2xl p-5 flex flex-col justify-between gap-4">
+                    <div class="space-y-3">
+                        <div class="flex items-center justify-between">
+                            <h3 class="text-xs font-bold uppercase tracking-wider opacity-90">Subscription Plan</h3>
+                            <span id="planBadge" class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-white/10 border border-white/15">FREE TIER</span>
+                        </div>
+                        <p class="text-xs opacity-75 leading-relaxed">Upgrade to <strong class="text-amber-300">Radar Pro</strong> to unlock all 5 animated doodle themes (Cyberpunk, Nature, Rural, Urban, Happy) and priority features.</p>
+
+                        <ul class="space-y-1.5 text-xs opacity-90 pt-1">
+                            <li class="flex items-center gap-2"><span class="text-emerald-400 font-bold">✓</span> Unlimited MQTTX Live Monitoring &amp; Alerts</li>
+                            <li class="flex items-center gap-2"><span class="text-emerald-400 font-bold">✓</span> 5 Basic Color Themes + Free Profile Photo</li>
+                            <li class="flex items-center gap-2"><span class="text-amber-400 font-bold">★</span> 5 Animated Doodle Themes</li>
+                        </ul>
+
+                        <!-- Active Plan Summary (shown when subscribed) -->
+                        <div id="activePlanBox" class="hidden p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-1">
+                            <p id="activePlanName" class="text-xs font-bold text-amber-300">Radar Pro Active</p>
+                            <p id="activePlanExpiry" class="text-[11px] opacity-80"></p>
+                        </div>
+                    </div>
+
+                    <div class="pt-2 space-y-2.5">
+                        <!-- 1-Month Free Trial Option -->
+                        <button id="freeTrialBtn" type="button" onclick="activateFreeTrial()"
+                            class="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-extrabold text-xs shadow-lg transition flex items-center justify-between cursor-pointer">
+                            <span>🎁 1-Month Free Trial</span>
+                            <span class="px-2 py-0.5 rounded-md bg-slate-950/20 text-[10px] font-bold">₹0 • 30 Days</span>
+                        </button>
+
+                        <!-- Two Paid Subscription Options: ₹59/mo (30 days) & ₹599/yr (365 days) -->
+                        <div id="planOptionsGrid" class="grid grid-cols-2 gap-2.5">
+                            <button type="button" onclick="openPaymentModal('monthly')"
+                                class="p-3 rounded-xl bg-black/30 hover:bg-amber-500/15 border border-white/15 hover:border-amber-400/60 text-left transition cursor-pointer">
+                                <span class="text-[10px] font-bold uppercase tracking-wider opacity-70">Monthly</span>
+                                <p class="text-base font-extrabold text-white mt-0.5">₹59 <span class="text-[11px] font-normal opacity-70">/ mo</span></p>
+                                <p class="text-[11px] text-emerald-400 font-semibold mt-0.5">Pay via PhonePe</p>
+                            </button>
+
+                            <button type="button" onclick="openPaymentModal('yearly')"
+                                class="relative p-3 rounded-xl bg-gradient-to-br from-amber-500/20 to-orange-500/15 hover:from-amber-500/30 hover:to-orange-500/25 border border-amber-400/50 text-left transition cursor-pointer">
+                                <span class="absolute -top-2 right-2 px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[9px] font-extrabold uppercase">Save ₹109</span>
+                                <span class="text-[10px] font-bold uppercase tracking-wider text-amber-300">Yearly</span>
+                                <p class="text-base font-extrabold text-white mt-0.5">₹599 <span class="text-[11px] font-normal opacity-70">/ yr</span></p>
+                                <p class="text-[11px] text-amber-300 font-semibold mt-0.5">Pay via PhonePe</p>
+                            </button>
+                        </div>
+
+                        <!-- Free Trial ON/OFF Switch (No Cancel allowed during 1-month trial) -->
+                        <div id="trialToggleContainer" class="hidden p-3 rounded-xl bg-black/30 border border-white/15 flex items-center justify-between gap-3">
+                            <div>
+                                <p class="text-xs font-bold">1-Month Free Trial Access</p>
+                                <p id="trialToggleHint" class="text-[11px] opacity-65">Turn OFF or ON anytime during your 30 days</p>
+                            </div>
+                            <button id="trialToggleBtn" type="button" onclick="toggleTrialAccess()"
+                                class="px-4 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer bg-emerald-500 text-slate-950">
+                                ON
+                            </button>
+                        </div>
+
+                        <button id="cancelSubBtn" type="button" onclick="cancelSubscription()" class="hidden w-full py-2 px-4 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-xs font-semibold transition cursor-pointer">
+                            Cancel Pro Subscription
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Legal & Terms -->
+            <div class="theme-card rounded-2xl p-5 space-y-3">
+                <h3 class="text-xs font-bold uppercase tracking-wider opacity-90">Legal, Terms &amp; Support</h3>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <button type="button" onclick="openInfoModal('terms')" class="p-3.5 rounded-xl bg-black/25 hover:bg-white/10 border border-white/10 text-left transition cursor-pointer">
+                        <p class="text-sm font-semibold">Terms &amp; Conditions</p>
+                        <p class="text-xs opacity-60 mt-0.5">Usage guidelines &amp; broker disclaimer</p>
+                    </button>
+                    <button type="button" onclick="openInfoModal('privacy')" class="p-3.5 rounded-xl bg-black/25 hover:bg-white/10 border border-white/10 text-left transition cursor-pointer">
+                        <p class="text-sm font-semibold">Privacy Policy</p>
+                        <p class="text-xs opacity-60 mt-0.5">Local storage &amp; MQTT data handling</p>
+                    </button>
+                    <button type="button" onclick="openInfoModal('about')" class="p-3.5 rounded-xl bg-black/25 hover:bg-white/10 border border-white/10 text-left transition cursor-pointer">
+                        <p class="text-sm font-semibold">About &amp; Diagnostics</p>
+                        <p class="text-xs opacity-60 mt-0.5">Version 2.2 • ESP32 Ultrasonic Radar</p>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Send Suggestion via Email -->
+            <div class="theme-card rounded-2xl p-5 space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <h3 class="text-xs font-bold uppercase tracking-wider opacity-90 flex items-center gap-2">
+                            <span>Send Suggestion</span>
+                            <span class="px-2 py-0.5 rounded-md text-[10px] font-mono bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">omsaipalve123@gmail.com</span>
+                        </h3>
+                        <p class="text-[11px] opacity-60 mt-0.5">Have an idea or bug report? Send your suggestion directly via email.</p>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label for="suggestName" class="block text-xs font-medium opacity-70 mb-1">Your Name</label>
+                        <input id="suggestName" type="text" placeholder="Operator Name" class="theme-input w-full rounded-xl px-3 py-2 text-xs sm:text-sm">
+                    </div>
+                    <div>
+                        <label for="suggestSubject" class="block text-xs font-medium opacity-70 mb-1">Subject</label>
+                        <input id="suggestSubject" type="text" placeholder="Feature Suggestion for Radar App" class="theme-input w-full rounded-xl px-3 py-2 text-xs sm:text-sm">
+                    </div>
+                </div>
+
+                <div>
+                    <label for="suggestMessage" class="block text-xs font-medium opacity-70 mb-1">Suggestion Details</label>
+                    <textarea id="suggestMessage" rows="3" placeholder="Write your suggestion or feedback here..." class="theme-input w-full rounded-xl px-3 py-2 text-xs sm:text-sm resize-none"></textarea>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2.5">
+                    <button type="button" onclick="sendSuggestionEmail()"
+                        class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-bold text-xs sm:text-sm shadow-lg transition cursor-pointer">
+                        ✉ Send Suggestion via Email
+                    </button>
+                    <button type="button" onclick="copySuggestionText()"
+                        class="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-xs font-semibold transition cursor-pointer">
+                        Copy Text
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- SECTION 4 (MORE): RADAR VISUALIZER, RANGE/MUTE, HEATMAP & ROOM SWITCHER -->
+        <section id="section-more" class="hidden max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                    <h2 class="text-xl font-bold tracking-tight">More Radar Tools</h2>
+                    <p class="text-xs opacity-65 mt-0.5">Live 180° sweep visualizer, remote range, silent mode &amp; multi-room switcher</p>
+                </div>
+                <span id="moreRoomBadge" class="px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 border border-emerald-500/30 text-emerald-300">
+                    Room: Front Door (Default)
+                </span>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                <!-- 1. Live 180° Radar Sweep Visualizer -->
+                <div class="theme-card lg:col-span-6 rounded-2xl p-5 flex flex-col justify-between space-y-3">
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <h3 class="text-xs font-bold uppercase tracking-wider opacity-90">Live 180° Radar Sweep</h3>
+                            <p class="text-[11px] opacity-60 mt-0.5">Plots live sweep &amp; red intrusion blips</p>
+                        </div>
+                        <span id="radarBlipStatus" class="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-white/10 border border-white/15">Scanning...</span>
+                    </div>
+                    <div class="relative w-full h-56 rounded-xl bg-black/35 border border-emerald-500/20 overflow-hidden flex items-end justify-center">
+                        <canvas id="radarCanvas" class="w-full h-full block"></canvas>
+                    </div>
+                </div>
+
+                <!-- 2. Remote Range Slider & Silent Mode -->
+                <div class="theme-card lg:col-span-6 rounded-2xl p-5 space-y-4">
+                    <h3 class="text-xs font-bold uppercase tracking-wider opacity-90">Sensitivity &amp; Silent Mode</h3>
+
+                    <div class="space-y-4">
+                        <!-- Range Slider (RANGE:xx) -->
+                        <div class="p-3.5 rounded-xl bg-black/25 border border-white/10 space-y-2.5">
+                            <div class="flex items-center justify-between">
+                                <div>
+                                    <p class="text-xs font-semibold">Trigger Distance (ALERT_CM)</p>
+                                    <p class="text-[11px] opacity-60">Adjusts ESP32 detection range live</p>
+                                </div>
+                                <span id="rangeValueLabel" class="px-2.5 py-0.5 rounded-lg bg-emerald-500/20 text-emerald-300 font-mono text-xs font-bold border border-emerald-500/30">60 cm</span>
+                            </div>
+                            <input id="rangeSlider" type="range" min="20" max="200" step="5" value="60"
+                                oninput="document.getElementById('rangeValueLabel').textContent = this.value + ' cm'"
+                                class="w-full accent-emerald-500 cursor-pointer">
+                            <div class="flex items-center justify-between text-[10px] opacity-55 font-mono">
+                                <span>20 cm</span>
+                                <span>110 cm</span>
+                                <span>200 cm</span>
+                            </div>
+                            <button type="button" onclick="sendRangeCommand()"
+                                class="w-full py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 text-xs font-bold transition cursor-pointer">
+                                Apply Range to ESP32
+                            </button>
+                        </div>
+
+                        <!-- Silent Mode (MUTE / UNMUTE) -->
+                        <div class="p-3.5 rounded-xl bg-black/25 border border-white/10 space-y-2.5">
+                            <div class="flex items-center justify-between">
+                                <div>
+                                    <p class="text-xs font-semibold">Silent Mode (Buzzer Mute)</p>
+                                    <p class="text-[11px] opacity-60">Keeps phone alerts ON, mutes physical buzzer</p>
+                                </div>
+                                <span id="muteStateBadge" class="px-2 py-0.5 rounded text-[10px] font-bold bg-white/10">UNMUTED</span>
+                            </div>
+                            <div class="grid grid-cols-2 gap-2">
+                                <button type="button" onclick="sendSilentCommand('MUTE')"
+                                    class="py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 text-xs font-bold transition cursor-pointer">
+                                    🔇 Mute Buzzer
+                                </button>
+                                <button type="button" onclick="sendSilentCommand('UNMUTE')"
+                                    class="py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 text-xs font-bold transition cursor-pointer">
+                                    🔊 Unmute Buzzer
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 3. Intrusion Heatmap / Hourly Chart & 4. Multi-Sensor Room Switcher -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                <!-- Hourly Intrusion Chart -->
+                <div class="theme-card lg:col-span-7 rounded-2xl p-5 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <h3 class="text-xs font-bold uppercase tracking-wider opacity-90">Intrusion Hourly Heatmap</h3>
+                            <p class="text-[11px] opacity-60 mt-0.5">24-hour activity breakdown (00:00 – 23:00)</p>
+                        </div>
+                        <button type="button" onclick="resetHourlyChart()" class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-[11px] font-semibold transition cursor-pointer">
+                            Reset
+                        </button>
+                    </div>
+                    <div id="hourlyChart" class="h-36 flex items-end gap-1 pt-4 px-1 bg-black/25 rounded-xl border border-white/10"></div>
+                    <div class="flex justify-between text-[10px] font-mono opacity-55 px-1">
+                        <span>00h</span>
+                        <span>06h</span>
+                        <span>12h</span>
+                        <span>18h</span>
+                        <span>23h</span>
+                    </div>
+                </div>
+
+                <!-- Multi-Sensor Room Switcher -->
+                <div class="theme-card lg:col-span-5 rounded-2xl p-5 space-y-3.5">
+                    <div>
+                        <h3 class="text-xs font-bold uppercase tracking-wider opacity-90">Multi-Sensor Room Switcher</h3>
+                        <p class="text-[11px] opacity-60 mt-0.5">Switch MQTT topics between different ESP32 units</p>
+                    </div>
+
+                    <div class="space-y-2">
+                        <label for="roomSelect" class="block text-xs font-medium opacity-75">Active Room / Sensor</label>
+                        <select id="roomSelect" onchange="switchRoom(this.value)"
+                            class="theme-input w-full rounded-xl px-3 py-2 text-xs sm:text-sm font-semibold transition cursor-pointer">
+                        </select>
+                    </div>
+
+                    <div class="p-3 rounded-xl bg-black/25 border border-white/10 space-y-2">
+                        <p class="text-[11px] font-semibold opacity-80">Add Custom Room</p>
+                        <div class="grid grid-cols-2 gap-2">
+                            <input id="newRoomName" type="text" placeholder="Room (e.g. Balcony)" class="theme-input rounded-lg px-2.5 py-1.5 text-xs">
+                            <input id="newRoomTopic" type="text" placeholder="myhome/alarm/..." class="theme-input rounded-lg px-2.5 py-1.5 text-xs font-mono">
+                        </div>
+                        <button type="button" onclick="addCustomRoom()" class="w-full py-1.5 rounded-lg bg-white/10 hover:bg-white/15 border border-white/10 text-xs font-semibold transition cursor-pointer">
+                            + Add &amp; Switch Room
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <!-- Bottom 4-Section Navigation Bar (Settings | Home | More | Account) -->
+    <nav id="bottomNav" class="fixed bottom-[calc(3.5rem+env(safe-area-inset-bottom))] inset-x-0 z-[9999] bg-slate-950/90 backdrop-blur-xl border-t border-b border-white/10 px-4 py-2">
+        <div class="max-w-lg mx-auto grid grid-cols-4 items-center gap-1.5">
+            <button id="nav-settings" type="button" onclick="switchTab('settings')" class="flex flex-col items-center justify-center py-1.5 px-2 rounded-xl text-slate-400 hover:text-white transition cursor-pointer">
+                <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
+                    <circle cx="5" cy="12" r="2.2" />
+                    <circle cx="12" cy="12" r="2.2" />
+                    <circle cx="19" cy="12" r="2.2" />
+                </svg>
+                <span class="text-[11px] font-medium mt-0.5">Settings</span>
+            </button>
+
+            <button id="nav-home" type="button" onclick="switchTab('home')" class="flex flex-col items-center justify-center py-1.5 px-2 rounded-xl text-emerald-400 bg-emerald-500/15 border border-emerald-500/25 transition cursor-pointer">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
+                </svg>
+                <span class="text-[11px] font-bold mt-0.5">Home</span>
+            </button>
+
+            <button id="nav-more" type="button" onclick="switchTab('more')" class="flex flex-col items-center justify-center py-1.5 px-2 rounded-xl text-slate-400 hover:text-white transition cursor-pointer">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />
+                </svg>
+                <span class="text-[11px] font-medium mt-0.5">More</span>
+            </button>
+
+            <button id="nav-account" type="button" onclick="switchTab('account')" class="flex flex-col items-center justify-center py-1.5 px-2 rounded-xl text-slate-400 hover:text-white transition cursor-pointer">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M5.121 17.804A13.937 13.937 0 0112 16c2.5 0 4.847.655 6.879 1.804M15 10a3 3 0 11-6 0 3 3 0 016 0zm6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+                <span class="text-[11px] font-medium mt-0.5">Account</span>
+            </button>
+        </div>
+    </nav>
+
+    <!-- Google Sign-In Modal -->
+    <div id="googleModal" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-white/15 rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between">
+                <h3 class="text-base font-bold text-white">Sign in with Google</h3>
+                <button type="button" onclick="closeGoogleModal()" class="text-slate-400 hover:text-white text-lg cursor-pointer">✕</button>
+            </div>
+            <p class="text-xs text-slate-400">Enter your Google email to link your Radar Account ID locally.</p>
+            <div>
+                <label for="googleEmailInput" class="block text-xs font-medium text-slate-300 mb-1">Google Email</label>
+                <input id="googleEmailInput" type="email" placeholder="you@gmail.com"
+                    class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500">
+            </div>
+            <div class="flex gap-2 justify-end pt-1">
+                <button type="button" onclick="closeGoogleModal()" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 cursor-pointer">Cancel</button>
+                <button type="button" onclick="confirmGoogleSignIn()" class="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-xs font-bold text-slate-950 cursor-pointer">Sign In</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Profile Photo Picker Modal (Camera / Gallery) -->
+    <div id="photoPickerModal" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-white/15 rounded-2xl max-w-xs w-full p-5 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between">
+                <h3 class="text-base font-bold text-white">Profile Photo (Free)</h3>
+                <button type="button" onclick="closePhotoModal()" class="text-slate-400 hover:text-white text-lg cursor-pointer">✕</button>
+            </div>
+            <p class="text-xs text-slate-400">Take a new photo with your camera or choose one from your gallery.</p>
+            <input id="cameraInput" type="file" accept="image/*" capture="user" class="hidden" onchange="handlePhotoUpload(event)">
+            <input id="galleryInput" type="file" accept="image/*" class="hidden" onchange="handlePhotoUpload(event)">
+            <div class="space-y-2.5">
+                <button type="button" onclick="triggerCamera()" class="w-full py-2.5 px-4 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer">
+                    📷 Take Photo with Camera
+                </button>
+                <button type="button" onclick="triggerGallery()" class="w-full py-2.5 px-4 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer">
+                    🖼️ Choose from Gallery
+                </button>
+                <button id="removePhotoBtn" type="button" onclick="removeProfilePhoto()" class="hidden w-full py-2 px-4 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-xs font-semibold cursor-pointer">
+                    Remove Current Photo
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Info / Terms / Privacy Modal -->
+    <div id="infoModal" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-white/15 rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between border-b border-white/10 pb-2.5">
+                <h3 id="infoModalTitle" class="text-base font-bold text-white">Information</h3>
+                <button type="button" onclick="closeInfoModal()" class="text-slate-400 hover:text-white text-lg cursor-pointer">✕</button>
+            </div>
+            <div id="infoModalBody" class="text-xs text-slate-300 space-y-2.5 leading-relaxed max-h-72 overflow-y-auto"></div>
+            <div class="flex justify-end pt-1">
+                <button type="button" onclick="closeInfoModal()" class="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-xs font-bold text-slate-950 cursor-pointer">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- PhonePe QR Payment Modal -->
+    <div id="paymentModal" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-purple-500/40 rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4 text-center">
+            <div class="flex items-center justify-between border-b border-white/10 pb-2.5">
+                <div class="flex items-center gap-2">
+                    <span class="w-6 h-6 rounded-full bg-purple-600 text-white text-xs font-extrabold flex items-center justify-center">पे</span>
+                    <h3 class="text-sm font-bold text-white">Pay with PhonePe</h3>
+                </div>
+                <button type="button" onclick="closePaymentModal()" class="text-slate-400 hover:text-white text-lg cursor-pointer">✕</button>
+            </div>
+
+            <div class="bg-black/40 rounded-xl p-3 border border-white/10">
+                <p id="payPlanTitle" class="text-xs font-semibold text-slate-300">Monthly Plan</p>
+                <p id="payPlanAmount" class="text-2xl font-extrabold text-purple-300 mt-0.5">₹59</p>
+            </div>
+
+            <div class="bg-white rounded-2xl p-3 mx-auto w-56 shadow-inner">
+                <img id="phonePeQrImg" src="phonepe-qr.jpg"
+                    onerror="if(!this.dataset.triedPng){this.dataset.triedPng='1';this.src='phonepe-qr.png';}else{this.classList.add('hidden');document.getElementById('qrMissingNote').classList.remove('hidden');}"
+                    alt="PhonePe QR Code - OM AMBADAS PALVE"
+                    class="w-full h-auto rounded-xl object-contain">
+                <p id="qrMissingNote" class="hidden text-[11px] text-rose-600 font-semibold py-6">
+                    Upload <code>phonepe-qr.jpg</code> next to <code>index.html</code> on GitHub to display your QR code here.
+                </p>
+                <p class="text-[11px] font-extrabold text-slate-900 mt-2 tracking-wide">OM AMBADAS PALVE</p>
+            </div>
+
+            <div class="text-left space-y-1.5">
+                <label for="utrInput" class="block text-[11px] font-medium text-slate-300">Enter 12-Digit UTR / Transaction ID after payment</label>
+                <input id="utrInput" type="text" placeholder="e.g. 434123456789"
+                    class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-purple-400">
+            </div>
+
+            <div class="flex gap-2 pt-1">
+                <button type="button" onclick="closePaymentModal()" class="flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 cursor-pointer">Cancel</button>
+                <button type="button" onclick="confirmQrPayment()" class="flex-1 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-xs font-bold text-white shadow-lg cursor-pointer">Verify &amp; Activate</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Floating Toast Notification -->
+    <div id="toast" class="hidden fixed bottom-36 left-1/2 -translate-x-1/2 z-[9999] px-4 py-2.5 rounded-xl bg-slate-900/95 border border-emerald-500/40 text-xs font-semibold text-white shadow-2xl backdrop-blur-md"></div>
+
+    <script>
+        // ==========================================
+        // App State & Theme Definitions
+        // ==========================================
+        const BASIC_THEMES = [
+            { id: 'emerald', name: 'Primary Dark', isPrimary: true, bg: '#060913', solidBg: '#060913', card: 'rgba(15, 23, 42, 0.82)', input: 'rgba(2, 6, 23, 0.88)', border: 'rgba(148, 163, 184, 0.16)', text: '#f1f5f9', accent: '#10b981', glow: 'rgba(16, 185, 129, 0.25)', swatch: ['#060913', '#10b981'] },
+            { id: 'ocean', name: 'Midnight Ocean', bg: '#050b18', solidBg: '#050b18', card: 'rgba(12, 25, 48, 0.82)', input: 'rgba(4, 10, 24, 0.88)', border: 'rgba(56, 189, 248, 0.2)', text: '#f0f9ff', accent: '#38bdf8', glow: 'rgba(56, 189, 248, 0.25)', swatch: ['#050b18', '#38bdf8'] },
+            { id: 'crimson', name: 'Crimson Ops', bg: '#12060a', solidBg: '#12060a', card: 'rgba(34, 12, 20, 0.82)', input: 'rgba(18, 5, 10, 0.88)', border: 'rgba(244, 63, 94, 0.22)', text: '#fff1f2', accent: '#f43f5e', glow: 'rgba(244, 63, 94, 0.25)', swatch: ['#12060a', '#f43f5e'] },
+            { id: 'amber', name: 'Amber Tactical', bg: '#110c04', solidBg: '#110c04', card: 'rgba(32, 22, 8, 0.82)', input: 'rgba(16, 11, 4, 0.88)', border: 'rgba(245, 158, 11, 0.22)', text: '#fffbeb', accent: '#f59e0b', glow: 'rgba(245, 158, 11, 0.25)', swatch: ['#110c04', '#f59e0b'] },
+            { id: 'daylight', name: 'Clean Daylight', light: true, bg: '#f1f5f9', solidBg: '#f1f5f9', card: 'rgba(255, 255, 255, 0.9)', input: 'rgba(248, 250, 252, 0.95)', border: 'rgba(15, 23, 42, 0.14)', text: '#0f172a', accent: '#059669', glow: 'rgba(5, 150, 105, 0.15)', swatch: ['#f1f5f9', '#059669'] }
+        ];
+
+        const PRO_THEMES = [
+            { id: 'cyberpunk', name: 'Cyberpunk', desc: 'Neon Grid & Cyber Gears', bg: 'linear-gradient(160deg, #0d0221 0%, #1d063b 48%, #0c0424 100%)', solidBg: '#0d0221', card: 'rgba(28, 8, 62, 0.84)', cardAlt: 'rgba(18, 6, 46, 0.88)', cardText: '#f5d0fe', input: 'rgba(10, 3, 28, 0.9)', border: 'rgba(236, 72, 153, 0.55)', text: '#fdf4ff', accent: '#22d3ee', accent2: '#ec4899', glow: 'rgba(236, 72, 153, 0.35)', swatch: ['#1d063b', '#ec4899'] },
+            { id: 'nature', name: 'Nature', desc: 'Misty Forest & Fireflies', bg: 'linear-gradient(180deg, #2d543a 0%, #1e3d28 55%, #13281a 100%)', solidBg: '#1e3d28', card: 'rgba(24, 54, 34, 0.84)', cardAlt: 'rgba(220, 252, 231, 0.9)', cardText: '#14532d', input: 'rgba(12, 30, 18, 0.88)', border: 'rgba(134, 239, 172, 0.4)', text: '#ecfdf5', accent: '#86efac', accent2: '#fda4af', glow: 'rgba(134, 239, 172, 0.28)', swatch: ['#2d543a', '#86efac'] },
+            { id: 'rural', name: 'Rural', desc: 'Golden Sunset & Barn Hills', bg: 'linear-gradient(180deg, #df7244 0%, #eca25a 46%, #c65d32 100%)', solidBg: '#c65d32', card: 'rgba(64, 30, 14, 0.84)', cardAlt: 'rgba(254, 243, 199, 0.92)', cardText: '#451a03', input: 'rgba(42, 18, 8, 0.88)', border: 'rgba(253, 186, 116, 0.48)', text: '#fffbeb', accent: '#fde047', accent2: '#fb923c', glow: 'rgba(253, 224, 71, 0.3)', swatch: ['#df7244', '#fde047'] },
+            { id: 'urban', name: 'Urban', desc: 'City Skyline & Highway Trails', bg: 'linear-gradient(180deg, #28303d 0%, #191f28 55%, #10141b 100%)', solidBg: '#191f28', card: 'rgba(32, 39, 51, 0.88)', cardAlt: 'rgba(44, 53, 68, 0.9)', cardText: '#f8fafc', input: 'rgba(15, 20, 28, 0.9)', border: 'rgba(250, 204, 21, 0.42)', text: '#f8fafc', accent: '#facc15', accent2: '#38bdf8', glow: 'rgba(250, 204, 21, 0.24)', swatch: ['#28303d', '#facc15'] },
+            { id: 'happy', name: 'Happy', desc: 'Smiling Sun, Rainbows & Bubbles', light: true, bg: 'linear-gradient(160deg, #fef08a 0%, #bae6fd 48%, #fbcfe8 100%)', solidBg: '#fef08a', card: 'rgba(255, 255, 255, 0.88)', cardAlt: 'rgba(255, 255, 255, 0.95)', cardText: '#1e293b', input: 'rgba(255, 255, 255, 0.95)', border: '#334155', text: '#0f172a', accent: '#f43f5e', accent2: '#0ea5e9', glow: 'rgba(244, 63, 94, 0.2)', swatch: ['#fef08a', '#f43f5e'] }
+        ];
+
+        let client = null;
+        let isConnected = false;
+        let soundEnabled = true;
+        let audioCtx = null;
+        let messageCount = 0;
+        let alertCount = 0;
+        let messageLogs = [];
+        let bannerTimer = null;
+
+        let currentTheme = localStorage.getItem('radar_theme') || 'emerald';
+        let isProSubscribed = localStorage.getItem('radar_pro') === 'true';
+        let proPlan = localStorage.getItem('radar_pro_plan') || '';
+        let proExpiry = localStorage.getItem('radar_pro_expiry') || '';
+        let proExpiryTs = Number(localStorage.getItem('radar_pro_expiry_ts') || '0');
+        let proPaused = localStorage.getItem('radar_pro_paused') === 'true';
+        let trialUsed = localStorage.getItem('radar_trial_used') === 'true';
+        let pendingPlan = null;
+        let googleUser = JSON.parse(localStorage.getItem('radar_google_user') || 'null');
+        let profilePhoto = localStorage.getItem('radar_profile_photo') || '';
+
+        function hasActivePro() {
+            return isProSubscribed && !proPaused;
+        }
+
+        const DEFAULT_ROOMS = [
+            { id: 'front_door', name: 'Front Door (Default)', sub: 'myhome/alarm/a7x9-k2m4-p8q1', pub: 'esp32/radar/cmd' },
+            { id: 'garage', name: 'Garage Sensor', sub: 'myhome/alarm/garage-02', pub: 'esp32/garage/cmd' },
+            { id: 'backyard', name: 'Backyard Gate', sub: 'myhome/alarm/backyard-03', pub: 'esp32/backyard/cmd' }
+        ];
+        let roomsList = JSON.parse(localStorage.getItem('radar_rooms') || 'null') || DEFAULT_ROOMS;
+        let activeRoomId = localStorage.getItem('radar_active_room') || roomsList[0].id;
+        let hourlyCounts = JSON.parse(localStorage.getItem('radar_hourly_counts') || 'null') || new Array(24).fill(0);
+
+        let radarBlips = [];
+        let radarSweepAngle = 15;
+        let radarSweepDir = 1;
+
+        document.addEventListener('DOMContentLoaded', () => {
+            regenerateClientId();
+            updateNotificationButtonState();
+
+            if (isProSubscribed && proExpiryTs > 0 && Date.now() > proExpiryTs) {
+                isProSubscribed = false;
+                proPlan = '';
+                proExpiry = '';
+                proPaused = false;
+                localStorage.setItem('radar_pro', 'false');
+                localStorage.removeItem('radar_pro_plan');
+                localStorage.removeItem('radar_pro_expiry');
+                localStorage.removeItem('radar_pro_expiry_ts');
+                localStorage.removeItem('radar_pro_paused');
+            }
+
+            if (!hasActivePro() && PRO_THEMES.some(t => t.id === currentTheme)) {
+                currentTheme = 'emerald';
+            }
+
+            const savedRoom = roomsList.find(r => r.id === activeRoomId) || roomsList[0];
+            if (savedRoom) {
+                document.getElementById('subTopic').value = savedRoom.sub;
+                document.getElementById('pubTopic').value = savedRoom.pub;
+            }
+
+            renderThemeGrids();
+            applyTheme(currentTheme, false);
+            updateAccountUI();
+            renderRoomOptions();
+            renderHourlyChart();
+            initRadarCanvas();
+        });
+
+        function exportLogs(format = 'json') {
+            if (messageLogs.length === 0) {
+                showToast('No messages or alerts in feed to export yet.');
+                return;
+            }
+
+            const dateStamp = new Date().toISOString().slice(0, 10);
+            const filenameBase = `radar_alerts_${dateStamp}`;
+
+            if (format === 'json') {
+                downloadBlob(JSON.stringify(messageLogs, null, 2), `${filenameBase}.json`, 'application/json');
+                showToast('Exported history as JSON.');
+                return;
+            }
+
+            if (format === 'csv') {
+                const headers = ['Date', 'Time', 'Direction', 'Room', 'Event', 'Distance', 'Angle', 'Topic', 'Payload'];
+                const csvRows = [headers.join(',')];
+                messageLogs.forEach(log => {
+                    const row = [
+                        log.date, log.time, log.direction, log.room,
+                        log.event, log.distance, log.angle, log.topic, log.payload
+                    ].map(v => `"${String(v ?? '').replace(/"/g, '""')}"`);
+                    csvRows.push(row.join(','));
+                });
+                downloadBlob(csvRows.join('\n'), `${filenameBase}.csv`, 'text/csv;charset=utf-8;');
+                showToast('Exported history as CSV (Excel/Sheets).');
+                return;
+            }
+
+            if (format === 'txt') {
+                const lines = [
+                    'RADAR MONITORING SYSTEM - ALERT & TELEMETRY LOG',
+                    `Generated: ${new Date().toLocaleString()} | Total Entries: ${messageLogs.length}`,
+                    '='.repeat(68),
+                    ''
+                ];
+                messageLogs.forEach(log => {
+                    lines.push(`[${log.date} ${log.time}] (${log.direction}) ${log.room} | ${log.event} | Dist: ${log.distance} | Angle: ${log.angle}`);
+                    lines.push(`   Topic: ${log.topic} | Payload: ${log.payload}`);
+                });
+                downloadBlob(lines.join('\n'), `${filenameBase}.txt`, 'text/plain;charset=utf-8;');
+                showToast('Exported history as TXT.');
+                return;
+            }
+
+            if (format === 'html') {
+                const rowsHtml = messageLogs.map(log => `
+                    <tr>
+                        <td>${escapeHtml(log.date)}</td>
+                        <td>${escapeHtml(log.time)}</td>
+                        <td><span class="badge ${log.direction === 'SUB' ? 'sub' : 'pub'}">${escapeHtml(log.direction)}</span></td>
+                        <td>${escapeHtml(log.room)}</td>
+                        <td><strong>${escapeHtml(log.event)}</strong></td>
+                        <td>${escapeHtml(log.distance)}</td>
+                        <td>${escapeHtml(log.angle)}</td>
+                        <td class="mono">${escapeHtml(log.payload)}</td>
+                    </tr>`).join('');
+                const htmlDoc = `<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Radar Alert Report - ${dateStamp}</title>
+<style>
+    body{font-family:system-ui,-apple-system,sans-serif;background:#0f172a;color:#f1f5f9;margin:0;padding:24px;}
+    h1{margin:0 0 6px;font-size:20px;color:#34d399;}
+    p.meta{margin:0 0 20px;font-size:13px;color:#94a3b8;}
+    table{width:100%;border-collapse:collapse;background:#1e293b;border-radius:10px;overflow:hidden;font-size:13px;}
+    th,td{padding:10px 12px;text-align:left;border-bottom:1px solid #334155;}
+    th{background:#020617;color:#cbd5e1;font-size:11px;text-transform:uppercase;letter-spacing:0.05em;}
+    .mono{font-family:monospace;font-size:12px;word-break:break-all;}
+    .badge{padding:2px 7px;border-radius:6px;font-size:11px;font-weight:700;}
+    .sub{background:rgba(16,185,129,0.2);color:#34d399;}
+    .pub{background:rgba(56,189,248,0.2);color:#38bdf8;}
+</style></head><body>
+<h1>Radar Monitoring System — Alert Report</h1>
+<p class="meta">Generated: ${escapeHtml(new Date().toLocaleString())} • Total Records: ${messageLogs.length}</p>
+<table><thead><tr><th>Date</th><th>Time</th><th>Dir</th><th>Room</th><th>Event</th><th>Distance</th><th>Angle</th><th>Payload</th></tr></thead>
+<tbody>${rowsHtml}</tbody></table></body></html>`;
+                downloadBlob(htmlDoc, `${filenameBase}.html`, 'text/html;charset=utf-8;');
+                showToast('Exported styled HTML report.');
+                return;
+            }
+
+            if (format === 'pdf') {
+                if (window.jspdf && window.jspdf.jsPDF) {
+                    const { jsPDF } = window.jspdf;
+                    const doc = new jsPDF({ orientation: 'landscape' });
+                    doc.setFontSize(16);
+                    doc.setTextColor(16, 185, 129);
+                    doc.text('Radar Monitoring System - Alert History', 14, 16);
+                    doc.setFontSize(10);
+                    doc.setTextColor(100, 116, 139);
+                    doc.text(`Generated: ${new Date().toLocaleString()}   |   Total Entries: ${messageLogs.length}`, 14, 23);
+
+                    const bodyRows = messageLogs.map(l => [
+                        l.date, l.time, l.direction, l.room, l.event, l.distance, l.angle, l.payload
+                    ]);
+
+                    if (typeof doc.autoTable === 'function') {
+                        doc.autoTable({
+                            startY: 28,
+                            head: [['Date', 'Time', 'Dir', 'Room', 'Event', 'Distance', 'Angle', 'Payload']],
+                            body: bodyRows,
+                            styles: { fontSize: 8, cellPadding: 2.5 },
+                            headStyles: { fillColor: [15, 23, 42], textColor: [52, 211, 153] }
+                        });
+                    }
+                    doc.save(`${filenameBase}.pdf`);
+                    showToast('Exported alert report as PDF.');
+                } else {
+                    showToast('PDF library offline — exporting HTML report instead.');
+                    exportLogs('html');
+                }
+            }
+        }
+
+        function downloadBlob(content, filename, mimeType) {
+            const blob = new Blob([content], { type: mimeType });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            a.click();
+            URL.revokeObjectURL(url);
+        }
+
+        function regenerateClientId() {
+            const rand = Math.random().toString(16).substring(2, 6);
+            document.getElementById('clientId').value = `esp32_monitor_${rand}`;
+        }
+
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            toast.textContent = msg;
+            toast.classList.remove('hidden');
+            clearTimeout(toast._timer);
+            toast._timer = setTimeout(() => toast.classList.add('hidden'), 3200);
+        }
+
+        // ==========================================
+        // 4-Tab Navigation (Settings | Home | More | Account)
+        // ==========================================
+        function switchTab(tab) {
+            ['home', 'settings', 'more', 'account'].forEach(t => {
+                document.getElementById(`section-${t}`).classList.toggle('hidden', t !== tab);
+                const btn = document.getElementById(`nav-${t}`);
+                if (t === tab) {
+                    btn.className = 'flex flex-col items-center justify-center py-1.5 px-2 rounded-xl text-emerald-400 bg-emerald-500/15 border border-emerald-500/25 transition cursor-pointer';
+                } else {
+                    btn.className = 'flex flex-col items-center justify-center py-1.5 px-2 rounded-xl opacity-60 hover:opacity-100 transition cursor-pointer';
+                }
+            });
+            if (tab === 'more') {
+                resizeRadarCanvas();
+                renderHourlyChart();
+            }
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        // ==========================================
+        // Theme Engine & Animated SVG Doodles
+        // ==========================================
+        function renderThemeGrids() {
+            const basicGrid = document.getElementById('basicThemesGrid');
+            basicGrid.innerHTML = BASIC_THEMES.map(t => `
+                <button type="button" onclick="selectTheme('${t.id}')" class="p-3 rounded-xl border text-left transition cursor-pointer ${currentTheme === t.id ? 'border-emerald-400 ring-2 ring-emerald-500/30 bg-white/10' : 'border-white/10 hover:border-white/25 bg-black/20'}">
+                    <div class="flex items-center justify-between gap-1.5 mb-2">
+                        <div class="flex items-center gap-1.5">
+                            <span class="w-5 h-5 rounded-full border border-white/25" style="background:${t.swatch[0]}"></span>
+                            <span class="w-5 h-5 rounded-full border border-white/25" style="background:${t.swatch[1]}"></span>
+                        </div>
+                        ${t.isPrimary ? '<span class="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">Primary</span>' : ''}
+                    </div>
+                    <p class="text-xs font-semibold truncate">${t.name}</p>
+                </button>
+            `).join('');
+
+            const proGrid = document.getElementById('proThemesGrid');
+            proGrid.innerHTML = PRO_THEMES.map(t => {
+                const locked = !hasActivePro();
+                return `
+                <button type="button" onclick="selectTheme('${t.id}')" class="relative p-3 rounded-xl border text-left transition cursor-pointer ${currentTheme === t.id ? 'border-amber-400 ring-2 ring-amber-500/30 bg-white/10' : 'border-white/10 hover:border-white/25 bg-black/20'} ${locked ? 'opacity-75' : ''}">
+                    <div class="flex items-center justify-between mb-2">
+                        <div class="flex items-center gap-1.5">
+                            <span class="w-5 h-5 rounded-full border border-white/25" style="background:${t.swatch[0]}"></span>
+                            <span class="w-5 h-5 rounded-full border border-white/25" style="background:${t.swatch[1]}"></span>
+                        </div>
+                        <span class="text-xs">${locked ? '🔒' : '✨'}</span>
+                    </div>
+                    <p class="text-xs font-semibold truncate">${t.name}</p>
+                    <p class="text-[10px] opacity-60">${locked ? 'Tap to Preview' : 'Doodles'}</p>
+                </button>`;
+            }).join('');
+        }
+
+        function selectTheme(id) {
+            const isPro = PRO_THEMES.some(t => t.id === id);
+            if (isPro && !hasActivePro()) {
+                showProThemePreview(id);
+                return;
+            }
+            closeProThemePreview();
+            applyTheme(id, true);
+        }
+
+        function closeProThemePreview() {
+            const container = document.getElementById('proThemePreviewContainer');
+            if (container) {
+                container.classList.add('hidden');
+                container.innerHTML = '';
+            }
+        }
+
+        function applyTheme(id, notify = true) {
+            const allThemes = [...BASIC_THEMES, ...PRO_THEMES];
+            const theme = allThemes.find(t => t.id === id) || BASIC_THEMES[0];
+            currentTheme = theme.id;
+            localStorage.setItem('radar_theme', currentTheme);
+
+            const root = document.documentElement.style;
+            root.setProperty('--bg-primary', theme.solidBg || theme.bg);
+            root.setProperty('--bg-card', theme.card);
+            root.setProperty('--bg-input', theme.input);
+            root.setProperty('--border-subtle', theme.border);
+            root.setProperty('--text-primary', theme.text);
+            root.setProperty('--accent', theme.accent);
+            root.setProperty('--accent-glow', theme.glow);
+
+            const body = document.getElementById('appBody');
+            PRO_THEMES.forEach(t => body.classList.remove(`pro-${t.id}`));
+            if (PRO_THEMES.some(t => t.id === theme.id)) {
+                body.classList.add(`pro-${theme.id}`);
+            }
+            body.style.background = theme.bg;
+            body.style.color = theme.text;
+
+            const header = document.getElementById('appHeader');
+            const nav = document.getElementById('bottomNav');
+            if (theme.light) {
+                header.style.background = 'rgba(255, 255, 255, 0.85)';
+                header.style.color = '#0f172a';
+                nav.style.background = 'rgba(255, 255, 255, 0.9)';
+                nav.style.color = '#0f172a';
+            } else {
+                header.style.background = '';
+                header.style.color = '';
+                nav.style.background = '';
+                nav.style.color = '';
+            }
+
+            const badge = document.getElementById('activeThemeBadge');
+            if (badge) {
+                badge.textContent = `Active: ${theme.name}${theme.isPrimary ? ' (Free)' : ''}`;
+            }
+
+            renderAnimatedDoodles(theme.id);
+            renderThemeGrids();
+
+            if (notify) {
+                showToast(`Theme changed to ${theme.name}`);
+            }
+        }
+
+        function showProThemePreview(id) {
+            const theme = PRO_THEMES.find(t => t.id === id);
+            if (!theme) return;
+            const container = document.getElementById('proThemePreviewContainer');
+            const sceneSvg = getThemeSceneSvg(theme.id, true);
+            const btnTextColor = theme.light ? '#0f172a' : '#060913';
+
+            container.innerHTML = `
+                <div class="rounded-3xl p-4 sm:p-6 border-2 relative overflow-hidden transition-all shadow-2xl" style="background:${theme.bg}; border-color:${theme.border}; color:${theme.text}; box-shadow: 0 20px 50px rgba(0,0,0,0.45), inset 0 0 36px ${theme.glow};">
+                    <div class="absolute inset-0 pointer-events-none overflow-hidden">${sceneSvg}</div>
+
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-4 relative z-10">
+                        <div class="flex items-center gap-2">
+                            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider shadow" style="background:${theme.accent}; color:${btnTextColor}">Home Page Preview</span>
+                            <h4 class="text-sm sm:text-base font-extrabold drop-shadow-sm">${theme.name} — ${theme.desc}</h4>
+                        </div>
+                        <button type="button" onclick="closeProThemePreview()" class="text-xs font-semibold px-3 py-1 rounded-full bg-black/40 text-white hover:bg-black/60 backdrop-blur-md cursor-pointer">✕ Close</button>
+                    </div>
+
+                    <div class="relative z-10 rounded-2xl border p-3 sm:p-4 backdrop-blur-sm space-y-3" style="border-color:${theme.border}; background: rgba(0,0,0,0.12);">
+                        <div class="flex items-center justify-between gap-2 pb-2 border-b" style="border-color:${theme.border};">
+                            <div class="flex items-center gap-2">
+                                <div class="w-7 h-7 rounded-lg flex items-center justify-center border" style="background:${theme.card}; border-color:${theme.border}; color:${theme.accent};">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7" stroke-dasharray="3 2"/></svg>
+                                </div>
+                                <div>
+                                    <p class="text-xs font-extrabold leading-tight">Radar Monitoring System</p>
+                                    <p class="text-[9px] opacity-75">ESP32 Ultrasonic • MQTTX Live</p>
+                                </div>
+                            </div>
+                            <span class="px-2 py-0.5 rounded-full text-[9px] font-bold border" style="background:${theme.card}; border-color:${theme.border}; color:${theme.accent};">● Connected</span>
+                        </div>
+
+                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                            <div class="rounded-xl p-2 border" style="background:${theme.card}; border-color:${theme.border};">
+                                <p class="text-[9px] uppercase opacity-70 font-semibold">Radar State</p>
+                                <p class="text-xs font-extrabold mt-0.5" style="color:${theme.accent};">ARMED (ON)</p>
+                            </div>
+                            <div class="rounded-xl p-2 border" style="background:${theme.cardAlt}; border-color:${theme.border}; color:${theme.cardText};">
+                                <p class="text-[9px] uppercase opacity-70 font-semibold">Last Distance</p>
+                                <p class="text-xs font-extrabold font-mono mt-0.5">24 cm</p>
+                            </div>
+                            <div class="rounded-xl p-2 border" style="background:${theme.cardAlt}; border-color:${theme.border}; color:${theme.cardText};">
+                                <p class="text-[9px] uppercase opacity-70 font-semibold">Last Angle</p>
+                                <p class="text-xs font-extrabold font-mono mt-0.5">90 °</p>
+                            </div>
+                            <div class="rounded-xl p-2 border" style="background:${theme.card}; border-color:${theme.border};">
+                                <p class="text-[9px] uppercase opacity-70 font-semibold">Alerts Today</p>
+                                <p class="text-xs font-extrabold font-mono mt-0.5" style="color:${theme.accent2};">3</p>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                            <div class="sm:col-span-5 space-y-2.5">
+                                <div class="rounded-xl p-3 border space-y-1.5" style="background:${theme.card}; border-color:${theme.border};">
+                                    <p class="text-[10px] font-extrabold uppercase tracking-wider">Connection</p>
+                                    <div class="rounded-lg px-2 py-1 text-[10px] font-mono border opacity-85 truncate" style="background:${theme.input}; border-color:${theme.border};">wss://broker.hivemq.com:8884/mqtt</div>
+                                    <div class="rounded-lg px-2 py-1 text-[10px] font-mono border opacity-85 truncate" style="background:${theme.input}; border-color:${theme.border};">myhome/alarm/a7x9-k2m4-p8q1</div>
+                                    <div class="w-full py-1 rounded-lg text-center text-[10px] font-extrabold" style="background:${theme.accent}; color:${btnTextColor};">Connected</div>
+                                </div>
+                                <div class="rounded-xl p-3 border space-y-1.5" style="background:${theme.cardAlt}; border-color:${theme.border}; color:${theme.cardText};">
+                                    <p class="text-[10px] font-extrabold uppercase tracking-wider">Publish Command</p>
+                                    <div class="grid grid-cols-4 gap-1 text-[9px] font-mono font-bold text-center">
+                                        <span class="py-1 rounded border" style="border-color:${theme.border};">ON</span>
+                                        <span class="py-1 rounded border" style="border-color:${theme.border};">OFF</span>
+                                        <span class="py-1 rounded border" style="border-color:${theme.border};">STATUS</span>
+                                        <span class="py-1 rounded border" style="border-color:${theme.border};">TEST</span>
+                                    </div>
+                                    <div class="w-full py-1 rounded-lg text-center text-[10px] font-extrabold" style="background:${theme.accent2}; color:${btnTextColor};">Publish Message</div>
+                                </div>
+                            </div>
+
+                            <div class="sm:col-span-7 rounded-xl p-3 border flex flex-col justify-between space-y-2" style="background:${theme.card}; border-color:${theme.border};">
+                                <div class="flex items-center justify-between border-b pb-1.5" style="border-color:${theme.border};">
+                                    <span class="text-[10px] font-extrabold uppercase tracking-wider">Live Message Feed</span>
+                                    <span class="px-1.5 py-0.5 rounded-full text-[9px] font-mono font-bold" style="background:${theme.accent}; color:${btnTextColor};">2</span>
+                                </div>
+                                <div class="space-y-1.5 text-[10px] font-mono">
+                                    <div class="p-2 rounded-lg border" style="border-color:${theme.border}; background: rgba(0,0,0,0.18);">
+                                        <div class="flex justify-between opacity-75 text-[9px] mb-0.5"><span>SUB • myhome/alarm/...</span><span>19:42:10</span></div>
+                                        <p class="truncate">{"event":"INTRUSION","angle":90,"distance":24}</p>
+                                    </div>
+                                    <div class="p-2 rounded-lg border" style="border-color:${theme.border}; background: rgba(0,0,0,0.18);">
+                                        <div class="flex justify-between opacity-75 text-[9px] mb-0.5"><span>PUB • esp32/radar/cmd</span><span>19:42:14</span></div>
+                                        <p class="truncate">STATUS</p>
+                                    </div>
+                                </div>
+                                <div class="grid grid-cols-3 text-center pt-1.5 border-t text-[9px] font-bold" style="border-color:${theme.border};">
+                                    <span class="opacity-65">••• Settings</span>
+                                    <span style="color:${theme.accent};">⌂ Home</span>
+                                    <span class="opacity-65">☺ Account</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="mt-4 flex flex-wrap items-center justify-between gap-3 pt-3 border-t relative z-10" style="border-color:${theme.border};">
+                        <p class="text-xs font-medium drop-shadow-sm">Unlock <strong>${theme.name}</strong> to use this illustrated Home Page &amp; theme.</p>
+                        <button type="button" onclick="switchTab('account')" class="px-4 py-2 rounded-full text-xs font-extrabold shadow-lg cursor-pointer transition hover:scale-105" style="background:${theme.accent}; color:${btnTextColor};">
+                            Unlock with Radar Pro →
+                        </button>
+                    </div>
+                </div>
+            `;
+            container.classList.remove('hidden');
+        }
+
+        function getThemeSceneSvg(themeId, isPreview = false) {
+            const op = isPreview ? '0.92' : '0.75';
+            const scenes = {
+                cyberpunk: `
+                    <svg class="absolute bottom-0 inset-x-0 w-full h-44 text-fuchsia-500 doodle-grid-pulse" preserveAspectRatio="none" viewBox="0 0 400 120" fill="none" stroke="currentColor" stroke-width="1.2">
+                        <path d="M0 120 L140 20 M80 120 L170 20 M160 120 L195 20 M240 120 L205 20 M320 120 L230 20 M400 120 L260 20"/>
+                        <path d="M0 40 H400 M0 65 H400 M0 92 H400"/>
+                    </svg>
+                    <svg class="absolute top-2 left-2 w-24 h-24 text-cyan-400 doodle-neon doodle-spin-slow" style="opacity:${op}" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="32" cy="32" r="12"/><path d="M32 8v8M32 48v8M8 32h8M48 32h8M15 15l6 6M43 43l6 6M49 15l-6 6M21 43l-6 6"/></svg>
+                    <svg class="absolute top-6 right-3 w-20 h-20 text-cyan-300 doodle-neon doodle-float" style="opacity:${op}" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 30c0-10 24-10 24 0v8c0 8-5 14-12 14s-12-6-12-14v-8z"/><path d="M18 28h28M24 34h6M34 34h6M16 26v10M48 26v10"/></svg>
+                    <svg class="absolute top-1/2 left-1 w-14 h-14 text-pink-400 doodle-neon doodle-float-rev" style="opacity:${op}" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2"><rect x="14" y="14" width="36" height="36" rx="4"/><path d="M22 24h20M22 32h14M22 40h20"/></svg>
+                    <svg class="absolute bottom-3 left-4 w-16 h-16 text-pink-400 doodle-neon doodle-twinkle" style="opacity:${op}" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M34 6L16 34h14l-4 24 22-30H34z"/></svg>
+                    <svg class="absolute bottom-2 right-4 w-24 h-24 text-fuchsia-400 doodle-neon doodle-spin-slow" style="opacity:${op}" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="32" cy="32" r="16" stroke-dasharray="6 4"/><circle cx="32" cy="32" r="7"/></svg>`,
+
+                nature: `
+                    <svg class="absolute bottom-0 inset-x-0 w-full h-44 text-emerald-950/65 doodle-sway" preserveAspectRatio="none" viewBox="0 0 400 120" fill="currentColor">
+                        <path d="M0 120 L25 45 L50 120 L80 30 L110 120 L145 55 L175 120 L210 25 L245 120 L285 50 L315 120 L355 35 L390 120 Z"/>
+                    </svg>
+                    <svg class="absolute -top-2 -left-2 w-28 h-28 text-emerald-300/85 doodle-float" viewBox="0 0 80 80" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 76C14 38 42 16 74 8c-8 32-26 56-70 68z"/><path d="M4 76L56 22"/></svg>
+                    <svg class="absolute top-4 right-5 w-14 h-14 text-rose-300 doodle-twinkle" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="32" cy="32" r="5" fill="#fde047"/><circle cx="32" cy="18" r="6" fill="rgba(251,113,133,0.45)"/><circle cx="32" cy="46" r="6" fill="rgba(251,113,133,0.45)"/><circle cx="18" cy="32" r="6" fill="rgba(251,113,133,0.45)"/><circle cx="46" cy="32" r="6" fill="rgba(251,113,133,0.45)"/></svg>
+                    <svg class="absolute top-1/3 left-2 w-12 h-12 text-red-500 doodle-float-rev" viewBox="0 0 64 64" fill="none" stroke="#064e3b" stroke-width="2"><circle cx="32" cy="34" r="14" fill="currentColor"/><path d="M32 20v28"/><circle cx="26" cy="30" r="2" fill="#064e3b"/><circle cx="38" cy="36" r="2" fill="#064e3b"/></svg>
+                    <svg class="absolute bottom-3 left-5 w-14 h-14 text-red-500 doodle-float" viewBox="0 0 64 64" fill="none" stroke="#064e3b" stroke-width="2"><circle cx="32" cy="34" r="14" fill="currentColor"/><path d="M32 20v28"/><circle cx="26" cy="30" r="2" fill="#064e3b"/><circle cx="38" cy="36" r="2" fill="#064e3b"/><circle cx="27" cy="40" r="2" fill="#064e3b"/></svg>
+                    <svg class="absolute bottom-4 right-6 w-16 h-16 text-rose-300 doodle-twinkle" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2"><circle cx="32" cy="32" r="4" fill="#fde047"/><circle cx="32" cy="20" r="5" fill="rgba(251,113,133,0.45)"/><circle cx="32" cy="44" r="5" fill="rgba(251,113,133,0.45)"/><circle cx="20" cy="32" r="5" fill="rgba(251,113,133,0.45)"/><circle cx="44" cy="32" r="5" fill="rgba(251,113,133,0.45)"/></svg>
+                    <svg class="absolute top-1/2 right-4 w-20 h-16 text-emerald-200/75 doodle-drift" viewBox="0 0 64 48" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 20h34a6 6 0 1 0-6-6M10 34h42a6 6 0 1 1-6 6"/></svg>
+                    <div class="absolute top-20 left-1/4 w-2.5 h-2.5 rounded-full bg-yellow-300 shadow-[0_0_10px_#fde047] doodle-twinkle"></div>
+                    <div class="absolute bottom-24 right-1/3 w-2 h-2 rounded-full bg-emerald-300 shadow-[0_0_10px_#6ee7b7] doodle-twinkle"></div>`,
+
+                rural: `
+                    <svg class="absolute bottom-0 inset-x-0 w-full h-44" preserveAspectRatio="none" viewBox="0 0 400 120">
+                        <circle cx="200" cy="65" r="34" fill="#fde047" class="doodle-grid-pulse"/>
+                        <path d="M0 95 Q100 55 210 88 T400 78 L400 120 L0 120 Z" fill="#b45309" opacity="0.65"/>
+                        <path d="M0 105 Q140 72 280 100 T400 92 L400 120 L0 120 Z" fill="#78350f" opacity="0.8"/>
+                    </svg>
+                    <svg class="absolute top-3 left-4 w-28 h-16 text-amber-100/80 doodle-drift" viewBox="0 0 80 48" fill="currentColor"><path d="M18 36h44a10 10 0 0 0 0-20 14 14 0 0 0-27-4 11 11 0 0 0-17 24z"/></svg>
+                    <svg class="absolute top-6 right-5 w-24 h-14 text-amber-100/70 doodle-float-rev" viewBox="0 0 80 48" fill="currentColor"><path d="M18 36h44a10 10 0 0 0 0-20 14 14 0 0 0-27-4 11 11 0 0 0-17 24z"/></svg>
+                    <svg class="absolute bottom-2 left-4 w-20 h-24 text-red-700 doodle-sway" viewBox="0 0 64 76" fill="currentColor" stroke="#fef3c7" stroke-width="1.8">
+                        <circle cx="44" cy="14" r="4" fill="#fef3c7" stroke="none" class="doodle-smoke"/>
+                        <rect x="40" y="22" width="7" height="12" fill="#7f1d1d"/>
+                        <path d="M8 46L32 26l24 20v20H8z"/><rect x="25" y="50" width="14" height="16" fill="#451a03"/><path d="M25 50l14 16M39 50L25 66"/>
+                    </svg>
+                    <svg class="absolute bottom-2 right-5 w-20 h-16 text-amber-900 doodle-chug" viewBox="0 0 64 64" fill="currentColor" stroke="#fde68a" stroke-width="1.8"><circle cx="20" cy="44" r="10"/><circle cx="46" cy="48" r="6"/><path d="M16 34h24l8 10H16zM26 22h12v12H26z"/></svg>`,
+
+                urban: `
+                    <svg class="absolute bottom-0 inset-x-0 w-full h-48 text-slate-900/85" preserveAspectRatio="none" viewBox="0 0 400 140" fill="currentColor">
+                        <rect x="8" y="30" width="32" height="110"/><rect x="46" y="10" width="38" height="130"/><rect x="90" y="48" width="28" height="92"/>
+                        <rect x="270" y="25" width="36" height="115"/><rect x="312" y="45" width="30" height="95"/><rect x="348" y="18" width="42" height="122"/>
+                        <rect x="54" y="24" width="6" height="8" fill="#facc15" class="doodle-twinkle"/>
+                        <rect x="68" y="42" width="6" height="8" fill="#38bdf8" class="doodle-twinkle"/>
+                        <rect x="280" y="40" width="6" height="8" fill="#facc15" class="doodle-twinkle"/>
+                        <rect x="360" y="34" width="6" height="8" fill="#facc15" class="doodle-twinkle"/>
+                        <path d="M120 140 Q200 95 270 140" fill="none" stroke="#facc15" stroke-width="3" class="doodle-traffic"/>
+                        <path d="M140 140 Q200 105 255 140" fill="none" stroke="#fb7185" stroke-width="2.5" class="doodle-traffic"/>
+                    </svg>
+                    <svg class="absolute top-4 right-5 w-14 h-20 text-yellow-400 doodle-twinkle" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2"><rect x="22" y="10" width="20" height="40" rx="6" fill="#0f172a"/><circle cx="32" cy="20" r="3.5" fill="#ef4444"/><circle cx="32" cy="30" r="3.5" fill="#facc15"/><circle cx="32" cy="40" r="3.5" fill="#22c55e"/></svg>
+                    <svg class="absolute bottom-4 left-4 w-28 h-16 text-slate-200/85 doodle-drift" viewBox="0 0 80 48" fill="none" stroke="currentColor" stroke-width="2"><rect x="8" y="12" width="56" height="22" rx="6" fill="#334155"/><rect x="14" y="18" width="12" height="8" fill="#facc15"/><rect x="30" y="18" width="12" height="8" fill="#facc15"/><rect x="46" y="18" width="12" height="8" fill="#facc15"/><path d="M4 40h72" stroke="#facc15"/></svg>`,
+
+                happy: `
+                    <svg class="absolute top-2 right-3 w-24 h-24 text-amber-400 doodle-spin-slow" viewBox="0 0 64 64" fill="#fde047" stroke="#334155" stroke-width="2"><circle cx="32" cy="32" r="14"/><path d="M32 6v8M32 50v8M6 32h8M50 32h8M14 14l5 5M45 45l5 5M50 14l-5 5M19 45l-5 5"/><circle cx="27" cy="30" r="1.6" fill="#334155"/><circle cx="37" cy="30" r="1.6" fill="#334155"/><path d="M28 35c2 2 6 2 8 0" fill="none"/></svg>
+                    <svg class="absolute top-3 left-3 w-28 h-18 doodle-drift" viewBox="0 0 80 48" fill="#ffffff" stroke="#334155" stroke-width="2"><path d="M18 36h44a10 10 0 0 0 0-20 14 14 0 0 0-27-4 11 11 0 0 0-17 24z"/></svg>
+                    <svg class="absolute bottom-1 left-2 w-28 h-20 doodle-float" viewBox="0 0 80 54" fill="none" stroke-width="4"><path d="M10 48a30 30 0 0 1 60 0" stroke="#fb7185"/><path d="M16 48a24 24 0 0 1 48 0" stroke="#facc15"/><path d="M22 48a18 18 0 0 1 36 0" stroke="#38bdf8"/></svg>
+                    <svg class="absolute bottom-2 right-4 w-16 h-16 doodle-twinkle" viewBox="0 0 64 64" fill="#fde047" stroke="#334155" stroke-width="2.2"><polygon points="32,8 39,24 56,26 43,37 46,54 32,46 18,54 21,37 8,26 25,24"/><circle cx="27" cy="30" r="1.8" fill="#334155"/><circle cx="37" cy="30" r="1.8" fill="#334155"/><path d="M27 36c2 2.5 8 2.5 10 0" fill="none"/></svg>
+                    <div class="absolute top-1/2 left-6 w-8 h-8 rounded-full border-2 border-slate-700/60 bg-sky-200/50 doodle-bubble"></div>
+                    <div class="absolute top-1/3 right-8 w-6 h-6 rounded-full border-2 border-slate-700/60 bg-pink-200/50 doodle-bubble"></div>
+                    <div class="absolute bottom-16 right-20 w-5 h-5 rounded-full border-2 border-slate-700/60 bg-yellow-200/50 doodle-bubble"></div>
+                    <div class="absolute top-16 left-1/3 w-4 h-4 rounded-full border-2 border-slate-700/60 bg-emerald-200/50 doodle-bubble"></div>`
+            };
+            return scenes[themeId] || '';
+        }
+
+        function renderAnimatedDoodles(themeId) {
+            const layer = document.getElementById('themeBgLayer');
+            const scene = getThemeSceneSvg(themeId, false);
+            if (scene) {
+                layer.innerHTML = scene;
+                layer.classList.remove('opacity-0');
+                layer.classList.add('opacity-100');
+            } else {
+                layer.innerHTML = '';
+                layer.classList.remove('opacity-100');
+                layer.classList.add('opacity-0');
+            }
+        }
+
+        // ==========================================
+        // Account, Google Sign-In, Photo & Subscription
+        // ==========================================
+        function updateAccountUI() {
+            const nameEl = document.getElementById('accountName');
+            const emailEl = document.getElementById('accountEmail');
+            const avatarEl = document.getElementById('accountAvatar');
+            const avatarImg = document.getElementById('accountAvatarImg');
+            const removePhotoBtn = document.getElementById('removePhotoBtn');
+            const idEl = document.getElementById('accountIdDisplay');
+            const signInBtn = document.getElementById('googleSignInBtn');
+            const signOutBtn = document.getElementById('googleSignOutBtn');
+
+            if (googleUser) {
+                nameEl.textContent = googleUser.name;
+                emailEl.textContent = googleUser.email;
+                avatarEl.textContent = googleUser.name.charAt(0).toUpperCase();
+                idEl.textContent = googleUser.id;
+                signInBtn.classList.add('hidden');
+                signOutBtn.classList.remove('hidden');
+            } else {
+                nameEl.textContent = 'Guest Operator';
+                emailEl.textContent = 'Not signed in with Google';
+                avatarEl.textContent = 'G';
+                idEl.textContent = 'RDR-8842-GUEST';
+                signInBtn.classList.remove('hidden');
+                signOutBtn.classList.add('hidden');
+            }
+
+            if (profilePhoto) {
+                avatarImg.src = profilePhoto;
+                avatarImg.classList.remove('hidden');
+                avatarEl.classList.add('hidden');
+                removePhotoBtn.classList.remove('hidden');
+            } else {
+                avatarImg.src = '';
+                avatarImg.classList.add('hidden');
+                avatarEl.classList.remove('hidden');
+                removePhotoBtn.classList.add('hidden');
+            }
+
+            const planBadge = document.getElementById('planBadge');
+            const freeTrialBtn = document.getElementById('freeTrialBtn');
+            const planOptionsGrid = document.getElementById('planOptionsGrid');
+            const activePlanBox = document.getElementById('activePlanBox');
+            const activePlanName = document.getElementById('activePlanName');
+            const activePlanExpiry = document.getElementById('activePlanExpiry');
+            const trialToggleContainer = document.getElementById('trialToggleContainer');
+            const trialToggleBtn = document.getElementById('trialToggleBtn');
+            const trialToggleHint = document.getElementById('trialToggleHint');
+            const cancelBtn = document.getElementById('cancelSubBtn');
+            const proTag = document.getElementById('proThemeTag');
+            const unlockBtn = document.getElementById('unlockShortcutBtn');
+
+            if (isProSubscribed) {
+                freeTrialBtn.classList.add('hidden');
+                planOptionsGrid.classList.add('hidden');
+                activePlanBox.classList.remove('hidden');
+
+                if (proPlan === 'trial') {
+                    // 1-Month Free Trial: Cannot be cancelled, only toggled ON or OFF
+                    cancelBtn.classList.add('hidden');
+                    trialToggleContainer.classList.remove('hidden');
+                    activePlanName.textContent = '1-Month Free Trial (30 Days)';
+                    activePlanExpiry.textContent = proExpiry ? `Valid until: ${proExpiry}` : 'Active for 30 days';
+
+                    if (proPaused) {
+                        planBadge.textContent = 'FREE TRIAL (OFF)';
+                        planBadge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-700/70 text-slate-300 border border-white/15';
+                        trialToggleBtn.textContent = 'OFF';
+                        trialToggleBtn.className = 'px-4 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer bg-slate-700 text-slate-200 hover:bg-slate-600';
+                        trialToggleHint.textContent = 'Trial is paused (OFF) — tap to turn ON';
+                    } else {
+                        planBadge.textContent = 'FREE TRIAL (ON)';
+                        planBadge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+                        trialToggleBtn.textContent = 'ON';
+                        trialToggleBtn.className = 'px-4 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer bg-emerald-500 text-slate-950 hover:bg-emerald-400';
+                        trialToggleHint.textContent = 'Turn OFF or ON anytime during your 30 days';
+                    }
+                } else {
+                    // Paid plans (Monthly / Yearly)
+                    trialToggleContainer.classList.add('hidden');
+                    cancelBtn.classList.remove('hidden');
+                    planBadge.textContent = 'RADAR PRO ACTIVE';
+                    planBadge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40';
+                    activePlanName.textContent = proPlan === 'monthly' ? 'Monthly Plan (₹59 / 30 Days)' : 'Yearly Plan (₹599 / 365 Days)';
+                    activePlanExpiry.textContent = proExpiry ? `Valid until: ${proExpiry}` : 'Active';
+                }
+
+                if (hasActivePro()) {
+                    proTag.textContent = 'Unlocked';
+                    proTag.className = 'px-2 py-0.5 rounded-md text-[10px] font-bold uppercase bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+                    unlockBtn.classList.add('hidden');
+                    closeProThemePreview();
+                } else {
+                    proTag.textContent = 'Trial Paused (OFF)';
+                    proTag.className = 'px-2 py-0.5 rounded-md text-[10px] font-bold uppercase bg-slate-700 text-slate-300 border border-white/15';
+                    unlockBtn.classList.remove('hidden');
+                }
+            } else {
+                planBadge.textContent = 'FREE TIER';
+                planBadge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-white/10 border border-white/15';
+                freeTrialBtn.classList.remove('hidden');
+                if (trialUsed) {
+                    freeTrialBtn.disabled = true;
+                    freeTrialBtn.className = 'w-full py-2 px-4 rounded-xl bg-white/5 border border-white/10 text-slate-400 font-semibold text-xs flex items-center justify-between cursor-not-allowed opacity-60';
+                    freeTrialBtn.innerHTML = '<span>🎁 1-Month Free Trial</span><span>Already Used</span>';
+                } else {
+                    freeTrialBtn.disabled = false;
+                    freeTrialBtn.className = 'w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-extrabold text-xs shadow-lg transition flex items-center justify-between cursor-pointer';
+                    freeTrialBtn.innerHTML = '<span>🎁 1-Month Free Trial</span><span class="px-2 py-0.5 rounded-md bg-slate-950/20 text-[10px] font-bold">₹0 • 30 Days</span>';
+                }
+                planOptionsGrid.classList.remove('hidden');
+                activePlanBox.classList.add('hidden');
+                trialToggleContainer.classList.add('hidden');
+                cancelBtn.classList.add('hidden');
+                proTag.textContent = 'Pro Locked';
+                proTag.className = 'px-2 py-0.5 rounded-md text-[10px] font-bold uppercase bg-amber-500/20 text-amber-300 border border-amber-500/40';
+                unlockBtn.classList.remove('hidden');
+            }
+            renderThemeGrids();
+        }
+
+        function activateFreeTrial() {
+            if (trialUsed) {
+                showToast('1-Month Free Trial has already been used on this device.');
+                return;
+            }
+            trialUsed = true;
+            localStorage.setItem('radar_trial_used', 'true');
+            activateSubscription('trial');
+        }
+
+        function toggleTrialAccess() {
+            if (!isProSubscribed || proPlan !== 'trial') return;
+            proPaused = !proPaused;
+            localStorage.setItem('radar_pro_paused', proPaused ? 'true' : 'false');
+            if (proPaused && PRO_THEMES.some(t => t.id === currentTheme)) {
+                applyTheme('emerald', false);
+            }
+            updateAccountUI();
+            showToast(proPaused ? '1-Month Free Trial turned OFF.' : '1-Month Free Trial turned ON!');
+        }
+
+        function openPaymentModal(planType) {
+            pendingPlan = planType;
+            document.getElementById('payPlanTitle').textContent = planType === 'monthly'
+                ? 'Radar Pro — Monthly (30 Days)'
+                : 'Radar Pro — Yearly (365 Days)';
+            document.getElementById('payPlanAmount').textContent = planType === 'monthly' ? '₹59' : '₹599';
+            document.getElementById('utrInput').value = '';
+            document.getElementById('paymentModal').classList.remove('hidden');
+        }
+
+        function closePaymentModal() {
+            pendingPlan = null;
+            document.getElementById('paymentModal').classList.add('hidden');
+        }
+
+        function confirmQrPayment() {
+            const utr = document.getElementById('utrInput').value.trim();
+            if (utr.length < 6) {
+                showToast('Please enter a valid UTR / Transaction ID after paying.');
+                return;
+            }
+            const planToActivate = pendingPlan || 'monthly';
+            localStorage.setItem('radar_last_utr', utr);
+            closePaymentModal();
+            activateSubscription(planToActivate);
+        }
+
+        function activateSubscription(planType) {
+            const days = planType === 'yearly' ? 365 : 30;
+            const expDate = new Date();
+            expDate.setDate(expDate.getDate() + days);
+
+            isProSubscribed = true;
+            proPaused = false;
+            proPlan = planType;
+            proExpiry = expDate.toLocaleDateString();
+            proExpiryTs = expDate.getTime();
+
+            localStorage.setItem('radar_pro', 'true');
+            localStorage.setItem('radar_pro_paused', 'false');
+            localStorage.setItem('radar_pro_plan', proPlan);
+            localStorage.setItem('radar_pro_expiry', proExpiry);
+            localStorage.setItem('radar_pro_expiry_ts', String(proExpiryTs));
+
+            updateAccountUI();
+            const label = planType === 'trial'
+                ? '1-Month Free Trial'
+                : (planType === 'monthly' ? '₹59 / 30 Days' : '₹599 / 365 Days');
+            showToast(`Radar Pro (${label}) activated!`);
+        }
+
+        function cancelSubscription() {
+            if (proPlan === 'trial') {
+                showToast('1-Month Free Trial cannot be cancelled—use the ON/OFF toggle.');
+                return;
+            }
+            isProSubscribed = false;
+            proPaused = false;
+            proPlan = '';
+            proExpiry = '';
+            proExpiryTs = 0;
+            localStorage.setItem('radar_pro', 'false');
+            localStorage.removeItem('radar_pro_paused');
+            localStorage.removeItem('radar_pro_plan');
+            localStorage.removeItem('radar_pro_expiry');
+            localStorage.removeItem('radar_pro_expiry_ts');
+            if (PRO_THEMES.some(t => t.id === currentTheme)) {
+                applyTheme('emerald', false);
+            }
+            updateAccountUI();
+            showToast('Subscription cancelled. Switched to Primary Dark.');
+        }
+
+        function openPhotoModal() { document.getElementById('photoPickerModal').classList.remove('hidden'); }
+        function closePhotoModal() { document.getElementById('photoPickerModal').classList.add('hidden'); }
+        function triggerCamera() { document.getElementById('cameraInput').click(); }
+        function triggerGallery() { document.getElementById('galleryInput').click(); }
+
+        function handlePhotoUpload(event) {
+            const file = event.target.files && event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                profilePhoto = e.target.result;
+                localStorage.setItem('radar_profile_photo', profilePhoto);
+                closePhotoModal();
+                updateAccountUI();
+                showToast('Profile photo updated!');
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function removeProfilePhoto() {
+            profilePhoto = '';
+            localStorage.removeItem('radar_profile_photo');
+            closePhotoModal();
+            updateAccountUI();
+            showToast('Profile photo removed.');
+        }
+
+        function openGoogleModal() { document.getElementById('googleModal').classList.remove('hidden'); }
+        function closeGoogleModal() { document.getElementById('googleModal').classList.add('hidden'); }
+
+        function confirmGoogleSignIn() {
+            const email = document.getElementById('googleEmailInput').value.trim();
+            if (!email || !email.includes('@')) {
+                showToast('Please enter a valid Google email address.');
+                return;
+            }
+            const namePart = email.split('@')[0].replace(/[._]/g, ' ');
+            const displayName = namePart.replace(/\b\w/g, c => c.toUpperCase());
+            const hash = Math.abs(email.split('').reduce((a, b) => ((a << 5) - a) + b.charCodeAt(0), 0)).toString().slice(0, 4);
+            googleUser = { name: displayName, email: email, id: `RDR-${hash}-GGL` };
+            localStorage.setItem('radar_google_user', JSON.stringify(googleUser));
+            closeGoogleModal();
+            updateAccountUI();
+            showToast(`Signed in as ${email}`);
+        }
+
+        function signOutGoogle() {
+            googleUser = null;
+            localStorage.removeItem('radar_google_user');
+            updateAccountUI();
+            showToast('Signed out of Google account.');
+        }
+
+        function copyAccountId() {
+            const text = document.getElementById('accountIdDisplay').textContent;
+            if (navigator.clipboard && window.isSecureContext) {
+                navigator.clipboard.writeText(text).then(() => showToast('Account ID copied!')).catch(() => fallbackCopy(text));
+            } else {
+                fallbackCopy(text);
+            }
+        }
+
+        function fallbackCopy(text) {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+            showToast('Account ID copied!');
+        }
+
+        function openInfoModal(type) {
+            const title = document.getElementById('infoModalTitle');
+            const body = document.getElementById('infoModalBody');
+            if (type === 'terms') {
+                title.textContent = 'Terms & Conditions';
+                body.innerHTML = `<p><strong>1. Hardware Monitoring:</strong> Radar Monitoring System is designed for personal ESP32 ultrasonic radar telemetry via HiveMQ WebSocket.</p><p><strong>2. Public Broker Notice:</strong> When using public brokers like <code>broker.hivemq.com</code>, keep your MQTT topic unique and private.</p><p><strong>3. Safety:</strong> This app is an informational alert tool and should not be used as a sole life-safety alarm.</p>`;
+            } else if (type === 'privacy') {
+                title.textContent = 'Privacy Policy';
+                body.innerHTML = `<p><strong>Local-First Storage:</strong> Your theme preference, Account ID, and Google sign-in display info are stored locally in your browser's <code>localStorage</code>.</p><p><strong>Telemetry:</strong> MQTT messages pass directly between your browser and your configured broker over encrypted WSS.</p>`;
+            } else {
+                title.textContent = 'About & Diagnostics';
+                body.innerHTML = `<p><strong>App:</strong> Radar Monitoring System v2.2</p><p><strong>Hardware:</strong> ESP32 + HC-SR04 + SG90 Servo + BC547 Buzzer</p><p><strong>Default Alert Topic:</strong> <code>myhome/alarm/a7x9-k2m4-p8q1</code></p><p><strong>Default Command Topic:</strong> <code>esp32/radar/cmd</code></p>`;
+            }
+            document.getElementById('infoModal').classList.remove('hidden');
+        }
+        function closeInfoModal() { document.getElementById('infoModal').classList.add('hidden'); }
+
+        // ==========================================
+        // Sound & Browser Notifications
+        // ==========================================
+        function toggleSound() {
+            soundEnabled = !soundEnabled;
+            const btn = document.getElementById('soundToggleBtn');
+            const iconOn = document.getElementById('soundIconOn');
+            const iconOff = document.getElementById('soundIconOff');
+            const label = document.getElementById('soundLabel');
+
+            if (soundEnabled) {
+                btn.className = 'flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/25 transition cursor-pointer';
+                iconOn.classList.remove('hidden');
+                iconOff.classList.add('hidden');
+                label.textContent = 'Sound: ON';
+            } else {
+                btn.className = 'flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-800/80 border border-white/10 text-slate-400 hover:bg-slate-700/80 transition cursor-pointer';
+                iconOn.classList.add('hidden');
+                iconOff.classList.remove('hidden');
+                label.textContent = 'Sound: OFF';
+            }
+        }
+
+        function playAlertBeep() {
+            if (!soundEnabled) return;
+            try {
+                if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+                [0, 0.18].forEach((delay) => {
+                    const osc = audioCtx.createOscillator();
+                    const gain = audioCtx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(880, audioCtx.currentTime + delay);
+                    gain.gain.setValueAtTime(0.18, audioCtx.currentTime + delay);
+                    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + delay + 0.14);
+                    osc.connect(gain);
+                    gain.connect(audioCtx.destination);
+                    osc.start(audioCtx.currentTime + delay);
+                    osc.stop(audioCtx.currentTime + delay + 0.15);
+                });
+            } catch (e) {}
+        }
+
+        function requestNotificationPermission() {
+            if (!('Notification' in window)) {
+                showToast('Browser notifications are not supported here.');
+                return;
+            }
+            Notification.requestPermission().then(() => updateNotificationButtonState());
+        }
+
+        function updateNotificationButtonState() {
+            const label = document.getElementById('notifLabel');
+            if (!('Notification' in window)) {
+                label.textContent = 'Alerts N/A';
+            } else if (Notification.permission === 'granted') {
+                label.textContent = 'Alerts Active';
+            } else if (Notification.permission === 'denied') {
+                label.textContent = 'Alerts Blocked';
+            } else {
+                label.textContent = 'Enable Alerts';
+            }
+        }
+
+        function triggerBrowserNotification(topic, payload) {
+            if ('Notification' in window && Notification.permission === 'granted') {
+                try {
+                    new Notification('Radar Monitoring System', { body: `[${topic}] ${payload}` });
+                } catch (e) {}
+            }
+        }
+
+        // ==========================================
+        // MQTT Connection & Messaging
+        // ==========================================
+        function setStatus(state, text) {
+            const dot = document.getElementById('statusDot');
+            const badge = document.getElementById('statusBadge');
+            const statusText = document.getElementById('statusText');
+            const connectBtn = document.getElementById('connectBtn');
+            const spinIcon = document.getElementById('radarSpinIcon');
+
+            statusText.textContent = text;
+            if (state === 'connected') {
+                dot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
+                badge.className = 'flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold bg-emerald-500/15 border border-emerald-500/35 text-emerald-300';
+                connectBtn.className = 'w-full mt-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-rose-500 to-red-600 hover:from-rose-400 hover:to-red-500 text-white font-bold text-sm shadow-lg transition flex items-center justify-center gap-2 cursor-pointer';
+                connectBtn.innerHTML = '<span>Disconnect</span>';
+                spinIcon.classList.add('radar-sweep-spin');
+                document.getElementById('statRadarState').textContent = 'MONITORING';
+            } else if (state === 'connecting') {
+                dot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-ping';
+                badge.className = 'flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold bg-amber-500/15 border border-amber-500/35 text-amber-300';
+                connectBtn.innerHTML = '<span>Connecting...</span>';
+            } else {
+                dot.className = 'w-2 h-2 rounded-full bg-slate-500';
+                badge.className = 'flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-900/90 border border-white/10 text-slate-300';
+                connectBtn.className = 'w-full mt-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-bold text-sm shadow-lg shadow-emerald-950/50 transition flex items-center justify-center gap-2 cursor-pointer';
+                connectBtn.innerHTML = '<span>Connect to Broker</span>';
+                spinIcon.classList.remove('radar-sweep-spin');
+                document.getElementById('statRadarState').textContent = 'STANDBY';
+            }
+        }
+
+        function toggleConnection() {
+            if (isConnected && client) {
+                client.end(true);
+                isConnected = false;
+                setStatus('disconnected', 'Disconnected');
+                showToast('Disconnected from broker.');
+                return;
+            }
+            if (typeof mqtt === 'undefined') {
+                showToast('MQTT library still loading or offline. Check internet connection.');
+                return;
+            }
+            const url = document.getElementById('brokerUrl').value.trim();
+            const clientId = document.getElementById('clientId').value.trim() || 'esp32_monitor';
+            const subTopic = document.getElementById('subTopic').value.trim();
+            if (!url || !subTopic) {
+                showToast('Please enter both Broker URL and Subscribe Topic.');
+                return;
+            }
+
+            setStatus('connecting', 'Connecting...');
+            try {
+                client = mqtt.connect(url, { clientId, clean: true, connectTimeout: 8000, reconnectPeriod: 4000 });
+                client.on('connect', () => {
+                    isConnected = true;
+                    setStatus('connected', 'Connected');
+                    client.subscribe(subTopic, (err) => {
+                        if (!err) showToast(`Subscribed to ${subTopic}`);
+                    });
+                });
+                client.on('message', (topic, message) => {
+                    const payload = message.toString();
+                    handleIncomingPayload(topic, payload);
+                });
+                client.on('error', () => {
+                    isConnected = false;
+                    setStatus('disconnected', 'Connection Error');
+                    showToast('MQTT connection error.');
+                });
+                client.on('close', () => {
+                    if (isConnected) {
+                        isConnected = false;
+                        setStatus('disconnected', 'Disconnected');
+                    }
+                });
+            } catch (err) {
+                setStatus('disconnected', 'Disconnected');
+                showToast('Failed to connect to MQTT broker.');
+            }
+        }
+
+        function handleIncomingPayload(topic, payload) {
+            appendMessage('SUB', topic, payload);
+            let isIntrusion = true;
+            let parsedAngle = null;
+            let parsedDist = null;
+
+            try {
+                const data = JSON.parse(payload);
+                if (data.distance !== undefined) {
+                    parsedDist = Number(data.distance);
+                    document.getElementById('statLastDist').textContent = `${parsedDist} cm`;
+                }
+                if (data.angle !== undefined) {
+                    parsedAngle = Number(data.angle);
+                    document.getElementById('statLastAngle').textContent = `${parsedAngle} °`;
+                }
+                if (data.event === 'STATUS') {
+                    isIntrusion = false;
+                    const st = document.getElementById('statRadarState');
+                    st.textContent = data.state === 'ON' ? 'ARMED (ON)' : 'DISARMED (OFF)';
+                    st.className = data.state === 'ON' ? 'text-sm font-bold text-emerald-400 truncate' : 'text-sm font-bold text-amber-400 truncate';
+                    if (data.muted !== undefined) {
+                        const mb = document.getElementById('muteStateBadge');
+                        mb.textContent = data.muted ? 'MUTED' : 'UNMUTED';
+                        mb.className = data.muted
+                            ? 'px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                            : 'px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+                    }
+                    if (data.range !== undefined) {
+                        document.getElementById('rangeSlider').value = data.range;
+                        document.getElementById('rangeValueLabel').textContent = `${data.range} cm`;
+                    }
+                }
+            } catch (e) {}
+
+            if (isIntrusion) {
+                alertCount++;
+                document.getElementById('statAlertCount').textContent = alertCount;
+                recordHourlyIntrusion();
+                if (parsedAngle !== null && parsedDist !== null) {
+                    addRadarBlip(parsedAngle, parsedDist);
+                }
+                showIntrusionBanner(payload);
+                playAlertBeep();
+                triggerBrowserNotification(topic, payload);
+            }
+        }
+
+        function showIntrusionBanner(payload) {
+            document.getElementById('bannerMessage').textContent = payload;
+            document.getElementById('bannerTime').textContent = new Date().toLocaleTimeString();
+            document.getElementById('intrusionBanner').classList.remove('hidden');
+
+            if (document.getElementById('autoDismissToggle').checked) {
+                clearTimeout(bannerTimer);
+                bannerTimer = setTimeout(dismissBanner, 15000);
+            }
+        }
+
+        function dismissBanner() {
+            document.getElementById('intrusionBanner').classList.add('hidden');
+        }
+
+        function setQuickPayload(val) {
+            document.getElementById('pubPayload').value = val === 'TEST_ALERT' ? '{"event":"INTRUSION","angle":90,"distance":25}' : val;
+        }
+
+        function publishMessage() {
+            if (!isConnected || !client) {
+                showToast('Connect to the MQTT broker first.');
+                return;
+            }
+            const topic = document.getElementById('pubTopic').value.trim();
+            const payload = document.getElementById('pubPayload').value.trim();
+            if (!topic || !payload) {
+                showToast('Enter both Publish Topic and Payload.');
+                return;
+            }
+            client.publish(topic, payload);
+            appendMessage('PUB', topic, payload);
+        }
+
+        function appendMessage(direction, topic, payload) {
+            const feed = document.getElementById('messageFeed');
+            const empty = document.getElementById('emptyState');
+            if (empty) empty.remove();
+
+            messageCount++;
+            document.getElementById('msgCounter').textContent = messageCount;
+            const now = new Date();
+            const dateStr = now.toLocaleDateString();
+            const timeStr = now.toLocaleTimeString();
+            const currentRoom = (roomsList.find(r => r.id === activeRoomId) || {}).name || 'Default';
+
+            let parsedEvent = direction === 'PUB' ? 'COMMAND' : 'MESSAGE';
+            let parsedDist = '--';
+            let parsedAngle = '--';
+            try {
+                const obj = JSON.parse(payload);
+                if (obj.event) parsedEvent = obj.event;
+                if (obj.distance !== undefined) parsedDist = `${obj.distance} cm`;
+                if (obj.angle !== undefined) parsedAngle = `${obj.angle}°`;
+            } catch (e) {
+                if (direction === 'PUB') parsedEvent = payload.split(':')[0];
+            }
+
+            messageLogs.push({
+                date: dateStr,
+                time: timeStr,
+                direction,
+                room: currentRoom,
+                event: parsedEvent,
+                distance: parsedDist,
+                angle: parsedAngle,
+                topic,
+                payload
+            });
+
+            const isSub = direction === 'SUB';
+            const card = document.createElement('div');
+            card.className = `p-3.5 rounded-xl border ${isSub ? 'bg-emerald-950/35 border-emerald-500/30' : 'bg-sky-950/35 border-sky-500/30'} transition`;
+            card.innerHTML = `
+                <div class="flex items-center justify-between gap-2 mb-1.5">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <span class="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase ${isSub ? 'bg-emerald-500/20 text-emerald-300' : 'bg-sky-500/20 text-sky-300'}">${direction}</span>
+                        <span class="text-xs font-mono opacity-75 truncate">${escapeHtml(topic)}</span>
+                    </div>
+                    <span class="text-[11px] font-mono opacity-55 shrink-0">${timeStr}</span>
+                </div>
+                <pre class="text-xs sm:text-sm font-mono whitespace-pre-wrap break-all">${escapeHtml(payload)}</pre>
+            `;
+            feed.prepend(card);
+        }
+
+        function clearFeed() {
+            messageCount = 0;
+            messageLogs = [];
+            document.getElementById('msgCounter').textContent = '0';
+            document.getElementById('messageFeed').innerHTML = `
+                <div id="emptyState" class="h-full flex flex-col items-center justify-center text-center py-12 opacity-60">
+                    <p class="text-sm font-semibold">Feed Cleared</p>
+                    <p class="text-xs mt-1">New incoming and outgoing messages will appear here.</p>
+                </div>`;
+        }
+
+        function escapeHtml(str) {
+            return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        }
+
+        // ==========================================
+        // MORE SECTION: Radar Visualizer, Range/Mute, Heatmap, Rooms & Email Suggestion
+        // ==========================================
+        function initRadarCanvas() {
+            window.addEventListener('resize', resizeRadarCanvas);
+            resizeRadarCanvas();
+            requestAnimationFrame(drawRadarLoop);
+        }
+
+        function resizeRadarCanvas() {
+            const canvas = document.getElementById('radarCanvas');
+            if (!canvas || !canvas.parentElement) return;
+            const rect = canvas.parentElement.getBoundingClientRect();
+            if (rect.width > 0 && rect.height > 0) {
+                canvas.width = rect.width;
+                canvas.height = rect.height;
+            }
+        }
+
+        function addRadarBlip(angle, dist) {
+            radarBlips.push({ angle, dist, time: Date.now() });
+            if (radarBlips.length > 20) radarBlips.shift();
+            const statusEl = document.getElementById('radarBlipStatus');
+            if (statusEl) statusEl.textContent = `Hit: ${angle}° @ ${dist} cm`;
+        }
+
+        function drawRadarLoop() {
+            const canvas = document.getElementById('radarCanvas');
+            if (canvas && !document.getElementById('section-more').classList.contains('hidden')) {
+                const ctx = canvas.getContext('2d');
+                const w = canvas.width;
+                const h = canvas.height;
+                if (w > 0 && h > 0) {
+                    ctx.clearRect(0, 0, w, h);
+                    const cx = w / 2;
+                    const cy = h - 14;
+                    const radius = Math.min(w * 0.45, h - 28);
+
+                    ctx.strokeStyle = 'rgba(16, 185, 129, 0.25)';
+                    ctx.lineWidth = 1;
+                    [0.25, 0.5, 0.75, 1].forEach(frac => {
+                        ctx.beginPath();
+                        ctx.arc(cx, cy, radius * frac, Math.PI, 0, false);
+                        ctx.stroke();
+                    });
+
+                    [30, 60, 90, 120, 150].forEach(deg => {
+                        const rad = (deg * Math.PI) / 180;
+                        ctx.beginPath();
+                        ctx.moveTo(cx, cy);
+                        ctx.lineTo(cx - Math.cos(rad) * radius, cy - Math.sin(rad) * radius);
+                        ctx.stroke();
+                    });
+
+                    radarSweepAngle += radarSweepDir * 1.1;
+                    if (radarSweepAngle >= 165) { radarSweepAngle = 165; radarSweepDir = -1; }
+                    if (radarSweepAngle <= 15) { radarSweepAngle = 15; radarSweepDir = 1; }
+
+                    const sweepRad = (radarSweepAngle * Math.PI) / 180;
+                    const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, radius);
+                    grad.addColorStop(0, 'rgba(16, 185, 129, 0.5)');
+                    grad.addColorStop(1, 'rgba(16, 185, 129, 0.05)');
+                    ctx.fillStyle = grad;
+                    ctx.beginPath();
+                    ctx.moveTo(cx, cy);
+                    ctx.arc(cx, cy, radius, Math.PI + sweepRad - 0.16, Math.PI + sweepRad, false);
+                    ctx.closePath();
+                    ctx.fill();
+
+                    ctx.strokeStyle = '#34d399';
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    ctx.moveTo(cx, cy);
+                    ctx.lineTo(cx - Math.cos(sweepRad) * radius, cy - Math.sin(sweepRad) * radius);
+                    ctx.stroke();
+
+                    const now = Date.now();
+                    const maxRange = Number(document.getElementById('rangeSlider')?.value || 100);
+                    radarBlips = radarBlips.filter(b => now - b.time < 12000);
+                    radarBlips.forEach(b => {
+                        const alpha = Math.max(0.15, 1 - (now - b.time) / 12000);
+                        const normDist = Math.min(1, Math.max(0.08, b.dist / Math.max(60, maxRange)));
+                        const bRad = (b.angle * Math.PI) / 180;
+                        const bx = cx - Math.cos(bRad) * (radius * normDist);
+                        const by = cy - Math.sin(bRad) * (radius * normDist);
+
+                        ctx.fillStyle = `rgba(244, 63, 94, ${alpha})`;
+                        ctx.beginPath();
+                        ctx.arc(bx, by, 6, 0, Math.PI * 2);
+                        ctx.fill();
+
+                        ctx.strokeStyle = `rgba(255, 255, 255, ${alpha * 0.8})`;
+                        ctx.lineWidth = 1.5;
+                        ctx.stroke();
+                    });
+                }
+            }
+            requestAnimationFrame(drawRadarLoop);
+        }
+
+        function sendRangeCommand() {
+            const val = document.getElementById('rangeSlider').value;
+            if (!isConnected || !client) {
+                showToast('Connect to the MQTT broker first.');
+                return;
+            }
+            const topic = document.getElementById('pubTopic').value.trim() || 'esp32/radar/cmd';
+            const cmd = `RANGE:${val}`;
+            client.publish(topic, cmd);
+            appendMessage('PUB', topic, cmd);
+            showToast(`Sent ${cmd} to ESP32`);
+        }
+
+        function sendSilentCommand(cmd) {
+            if (!isConnected || !client) {
+                showToast('Connect to the MQTT broker first.');
+                return;
+            }
+            const topic = document.getElementById('pubTopic').value.trim() || 'esp32/radar/cmd';
+            client.publish(topic, cmd);
+            appendMessage('PUB', topic, cmd);
+            const mb = document.getElementById('muteStateBadge');
+            mb.textContent = cmd === 'MUTE' ? 'MUTED' : 'UNMUTED';
+            mb.className = cmd === 'MUTE'
+                ? 'px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                : 'px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+            showToast(`Sent ${cmd} to ESP32`);
+        }
+
+        function recordHourlyIntrusion() {
+            const hr = new Date().getHours();
+            hourlyCounts[hr] = (hourlyCounts[hr] || 0) + 1;
+            localStorage.setItem('radar_hourly_counts', JSON.stringify(hourlyCounts));
+            renderHourlyChart();
+        }
+
+        function renderHourlyChart() {
+            const container = document.getElementById('hourlyChart');
+            if (!container) return;
+            const maxVal = Math.max(1, ...hourlyCounts);
+            container.innerHTML = hourlyCounts.map((count, hr) => {
+                const pct = Math.max(6, Math.round((count / maxVal) * 100));
+                const colorClass = count > 0 ? 'bg-gradient-to-t from-rose-600 to-amber-400' : 'bg-white/10';
+                return `<div title="${String(hr).padStart(2, '0')}:00 — ${count} alert(s)" class="flex-1 h-full flex items-end">
+                    <div class="w-full rounded-t ${colorClass} transition-all" style="height:${pct}%"></div>
+                </div>`;
+            }).join('');
+        }
+
+        function resetHourlyChart() {
+            hourlyCounts = new Array(24).fill(0);
+            localStorage.setItem('radar_hourly_counts', JSON.stringify(hourlyCounts));
+            renderHourlyChart();
+            showToast('Hourly intrusion chart reset.');
+        }
+
+        function renderRoomOptions() {
+            const select = document.getElementById('roomSelect');
+            if (!select) return;
+            select.innerHTML = roomsList.map(r => `<option value="${r.id}" ${r.id === activeRoomId ? 'selected' : ''}>${escapeHtml(r.name)} (${escapeHtml(r.sub)})</option>`).join('');
+            const current = roomsList.find(r => r.id === activeRoomId) || roomsList[0];
+            if (current) {
+                document.getElementById('moreRoomBadge').textContent = `Room: ${current.name}`;
+            }
+        }
+
+        function switchRoom(roomId) {
+            const room = roomsList.find(r => r.id === roomId);
+            if (!room) return;
+            const oldSub = document.getElementById('subTopic').value.trim();
+            activeRoomId = room.id;
+            localStorage.setItem('radar_active_room', activeRoomId);
+            document.getElementById('subTopic').value = room.sub;
+            document.getElementById('pubTopic').value = room.pub;
+            document.getElementById('moreRoomBadge').textContent = `Room: ${room.name}`;
+
+            if (isConnected && client) {
+                if (oldSub) client.unsubscribe(oldSub);
+                client.subscribe(room.sub, (err) => {
+                    if (!err) showToast(`Switched to ${room.name} (${room.sub})`);
+                });
+            } else {
+                showToast(`Selected ${room.name}`);
+            }
+        }
+
+        function addCustomRoom() {
+            const name = document.getElementById('newRoomName').value.trim();
+            const sub = document.getElementById('newRoomTopic').value.trim();
+            if (!name || !sub) {
+                showToast('Enter both Room Name and MQTT Topic.');
+                return;
+            }
+            const id = 'room_' + Date.now();
+            roomsList.push({ id, name, sub, pub: `${sub}/cmd` });
+            localStorage.setItem('radar_rooms', JSON.stringify(roomsList));
+            document.getElementById('newRoomName').value = '';
+            document.getElementById('newRoomTopic').value = '';
+            renderRoomOptions();
+            switchRoom(id);
+        }
+
+        function sendSuggestionEmail() {
+            const name = document.getElementById('suggestName').value.trim() || 'Radar User';
+            const subject = document.getElementById('suggestSubject').value.trim() || 'Suggestion for Radar Monitoring System';
+            const message = document.getElementById('suggestMessage').value.trim();
+            if (!message) {
+                showToast('Please write your suggestion first.');
+                return;
+            }
+            const body = `From: ${name}\n\nSuggestion:\n${message}\n\n— Sent from Radar Monitoring System`;
+            const mailtoUrl = `mailto:omsaipalve123@gmail.com?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+            window.location.href = mailtoUrl;
+            showToast('Opening email app to send to omsaipalve123@gmail.com');
+        }
+
+        function copySuggestionText() {
+            const message = document.getElementById('suggestMessage').value.trim();
+            if (!message) {
+                showToast('Write a suggestion first to copy it.');
+                return;
+            }
+            fallbackCopy(`To: omsaipalve123@gmail.com\n${message}`);
+        }
+    </script>
+</body>
+</html>
