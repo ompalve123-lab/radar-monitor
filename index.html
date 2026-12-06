@@ -1078,7 +1078,7 @@
         let hourlyCounts = JSON.parse(localStorage.getItem('radar_hourly_counts') || 'null') || new Array(24).fill(0);
 
         let radarBlips = [];
-        let radarSweepAngle = 15;
+        let radarSweepAngle = 0;
         let radarSweepDir = 1;
 
         document.addEventListener('DOMContentLoaded', () => {
@@ -2232,8 +2232,8 @@
                     });
 
                     radarSweepAngle += radarSweepDir * 1.1;
-                    if (radarSweepAngle >= 165) { radarSweepAngle = 165; radarSweepDir = -1; }
-                    if (radarSweepAngle <= 15) { radarSweepAngle = 15; radarSweepDir = 1; }
+                    if (radarSweepAngle >= 180) { radarSweepAngle = 180; radarSweepDir = -1; }
+                    if (radarSweepAngle <= 0) { radarSweepAngle = 0; radarSweepDir = 1; }
 
                     const sweepRad = (radarSweepAngle * Math.PI) / 180;
                     const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, radius);
